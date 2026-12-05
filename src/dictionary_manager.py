@@ -39,18 +39,6 @@ class DictionaryManager:
             logger.error(f"Error finding latest version: {e}")
             return BASE_VERSION
 
-    def _compare_versions(self, version1: List[int], version2: List[int]) -> int:
-        """Compare two version number lists. Returns 1 if v1 > v2, -1 if v1 < v2, 0 if equal."""
-        for i in range(max(len(version1), len(version2))):
-            v1_part = version1[i] if i < len(version1) else 0
-            v2_part = version2[i] if i < len(version2) else 0
-            
-            if v1_part > v2_part:
-                return 1
-            elif v1_part < v2_part:
-                return -1
-        return 0
-
     def get_filename(self, version: str) -> str:
         """Constructs the filename for a given dictionary version."""
         return f"{FILE_PREFIX}{FILE_EXTENSION}"
@@ -423,7 +411,7 @@ class DictionaryManager:
         
         # Find insertion point among the units
         insertion_point = None
-        for sort_key, start_line, end_line, term_name in units:
+        for sort_key, start_line, _end_line, term_name in units:
             if new_sort_key < sort_key:
                 insertion_point = start_line
                 logger.info(f"Found insertion point before '{term_name}' at line {start_line}")
