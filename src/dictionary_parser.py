@@ -21,9 +21,9 @@ META_PREFIXES = ('etymology:', 'ex:', 'example:', 'examples:', 'derived terms:',
 def sort_key_ignore_punct(s: str) -> str:
     """Strips leading punctuation, handles articles, returns lowercase remaining string for sorting."""
     term = s.split(' (')[0] if ' (' in s else s
-    term = term.lstrip(" '-\"")
+    term = re.sub(r"^[\W_]+", "", term)   # drop any leading symbols (', ", -, *, ...) so they sort by their first letter
     if term.lower().startswith('the '):
-        term = term[4:].lstrip(" '-\"") + ', the'   # strip again so "the 'thsma" sorts under T, not #
+        term = re.sub(r"^[\W_]+", "", term[4:]) + ', the'   # strip again so "the 'thsma" sorts under T, not #
     return term.lower()
 
 
