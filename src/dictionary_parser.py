@@ -1,13 +1,13 @@
 # src/dictionary_parser.py
 # Parses and formats dictionary entries: reads the dictionary file, turns Discord messages into entries, and writes entries back out.
 # Related files (what this file needs for certain things):
-# - src/config.py: logger and ENTRY_PATTERN (the pattern that recognizes a "term (pos) - definition" line).
+# - src/config.py: ENTRY_PATTERN (the pattern that recognizes a "term (pos) - definition" line).
 # - src/main.py: calls parse_message_as_entry when someone posts a new word in Discord.
 # - src/discord_commands.py: calls count_dictionary_entries for !stats and related commands.
 # - src/dictionary_manager.py: likely uses DictionaryEntry, format_entry, and the term helpers to add and look up entries (not verified).
 import re
 from typing import List, Optional, Dict
-from .config import logger, ENTRY_PATTERN
+from .config import ENTRY_PATTERN
 
 DIVIDER = "-" * 45
 PROPER_MARK = "-----DICTIONARY PROPER-----"
@@ -139,18 +139,6 @@ def extract_term_from_line(line: str) -> Optional[str]:
     return None
 
 
-def extract_term_from_entry_block(content: str) -> Optional[str]:
-    """Extract the main term from an entry block for indexing."""
-    for line in content.strip().split('\n'):
-        line = line.strip()
-        if not line or _is_meta_line(line):
-            continue
-        term = extract_term_from_line(line)
-        if term:
-            return term
-    return None
-
-
 def parse_dictionary_entries_conservative(content: str) -> List[DictionaryEntry]:
     """Read the dictionary line by line: one entry per distinct word, so a word
     with several parts of speech (several 'term (pos) - ...' lines) counts once."""
@@ -194,15 +182,6 @@ def parse_dictionary_entries_conservative(content: str) -> List[DictionaryEntry]
     if in_block and block:
         flush(block)
     return entries
-
-
-def get_corpus_from_content(content: str) -> List[str]:
-    """Extract corpus terms from dictionary content (older files only)."""
-    corpus_match = re.search(r"Corpus:\s*(.*?)\s*-----DICTIONARY PROPER-----", content, re.DOTALL | re.IGNORECASE)
-    if corpus_match:
-        corpus_text = corpus_match.group(1).strip()
-        return [t.strip() for t in corpus_text.split(",") if t.strip()]
-    return []
 
 
 def count_dictionary_entries(content: str) -> int:
