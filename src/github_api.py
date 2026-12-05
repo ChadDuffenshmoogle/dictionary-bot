@@ -24,6 +24,9 @@ class GitHubAPI:
             "Accept": "application/vnd.github.v3+json"
         }
         self.base_url = f"https://api.github.com/repos/{GITHUB_OWNER}/{GITHUB_REPO}/contents"
+        # Plain-English reason for the last failed read or save, so the bot can tell Discord what went wrong
+        self.last_error = ""
+        self.last_status = None
         logger.info(f"GitHubAPI initialized for {GITHUB_OWNER}/{GITHUB_REPO}")
 
     def list_dictionary_files(self) -> List[str]:
@@ -82,21 +85,27 @@ class GitHubAPI:
     def get_file_content(self, filename: str) -> Optional[str]:
         """Get the content of a file from the repository with improved error handling."""
         try:
+            self.last_error = ""
+            self.last_status = None
             url = f"{self.base_url}/{filename}"
             logger.info(f"Attempting to get content from: {url}")
             
             response = requests.get(url, headers=self.headers, timeout=30)
+            self.last_status = response.status_code
             
             if response.status_code == 404:
+                self.last_error = f"`{filename}` wasn't found on GitHub."
                 logger.warning(f"File not found: {filename}")
                 # Let's also try to list files again to see what's available
                 available_files = self.list_dictionary_files()
                 logger.warning(f"Available dictionary files: {available_files}")
                 return None
             elif response.status_code == 401:
+                self.last_error = "GitHub rejected the bot's token (it may be expired). Reading the file failed."
                 logger.error("GitHub API returned 401 Unauthorized when getting file content")
                 return None
             elif response.status_code == 403:
+                self.last_error = "GitHub refused access while reading the file (token permissions or rate limit). Try again in a few minutes."
                 logger.error("GitHub API returned 403 Forbidden when getting file content")
                 return None
                 
@@ -109,12 +118,15 @@ class GitHubAPI:
             return content
             
         except requests.exceptions.Timeout:
+            self.last_error = "GitHub took too long to send the file. Try again."
             logger.error(f"Timeout getting file content for {filename}")
             return None
         except requests.exceptions.ConnectionError:
+            self.last_error = "The bot couldn't connect to GitHub to read the file. Try again."
             logger.error(f"Connection error getting file content for {filename}")
             return None
         except Exception as e:
+            self.last_error = f"Reading the file from GitHub failed ({type(e).__name__}: {str(e)[:150]})."
             logger.error(f"Error getting file content for {filename}: {e}")
             logger.error(f"Full error details: {type(e).__name__}: {str(e)}")
             return None
@@ -152,6 +164,8 @@ class GitHubAPI:
     # ... rest of your methods remain the same ...
     def create_or_update_file(self, file_path: str, content: str, message: str) -> bool:
         """Creates a new file or updates an existing one."""
+        self.last_error = ""
+        self.last_status = None
         try:
             # Encode content to base64
             encoded_content = base64.b64encode(content.encode('utf-8')).decode('utf-8')
@@ -172,17 +186,29 @@ class GitHubAPI:
             else:
                 logger.info(f"Creating new file: {file_path}")
             
-            response = requests.put(url, headers=self.headers, json=payload)
+            response = requests.put(url, headers=self.headers, json=payload, timeout=30)
+            self.last_status = response.status_code
             
             if response.status_code in [200, 201]:
                 logger.info(f"Successfully {'updated' if sha else 'created'} file: {file_path}")
                 return True
             else:
+                if response.status_code in (409, 422):
+                    self.last_error = f"`{file_path}` changed on GitHub while the bot was saving (probably the stats script adding autozoogs at the same moment). Nothing was saved. Try again in a minute."
+                elif response.status_code == 401:
+                    self.last_error = "GitHub rejected the bot's token (it may be expired). Nothing was saved."
+                elif response.status_code == 403:
+                    self.last_error = "GitHub refused the save (token permissions or rate limit). Nothing was saved. Try again in a few minutes."
+                elif response.status_code == 404:
+                    self.last_error = "GitHub couldn't find the repo or branch to save to. Nothing was saved."
+                else:
+                    self.last_error = f"GitHub returned error {response.status_code} while saving. Nothing was saved."
                 logger.error(f"Failed to {'update' if sha else 'create'} file: {file_path}")
                 logger.error(f"Status: {response.status_code}, Response: {response.text}")
                 return False
                 
         except Exception as e:
+            self.last_error = f"Saving to GitHub failed ({type(e).__name__}: {str(e)[:150]}). Nothing was saved."
             logger.error(f"Error creating/updating file {file_path}: {e}")
             return False
 
