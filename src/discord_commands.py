@@ -7,7 +7,7 @@ import random
 import re
 import pytz
 from datetime import datetime
-from typing import TYPE_CHECKING, List
+from typing import TYPE_CHECKING
 from discord.ext import commands
 from .dictionary_parser import count_dictionary_entries
 from wordcloud import WordCloud
@@ -15,14 +15,12 @@ import matplotlib
 matplotlib.use('Agg')  # Set backend before importing pyplot
 import matplotlib.pyplot as plt
 from io import BytesIO
-import numpy as np
-from collections import Counter
 
 # To avoid circular imports for type hinting
 if TYPE_CHECKING:
     from .dictionary_manager import DictionaryManager
 
-from .config import GITHUB_OWNER, GITHUB_REPO, logger
+from .config import logger
 
 class DictionaryCommands(commands.Cog):
     def __init__(self, bot: commands.Bot, dict_manager: "DictionaryManager"):
@@ -31,21 +29,12 @@ class DictionaryCommands(commands.Cog):
         logger.info("DictionaryCommands cog initialized.")
 
     @commands.command(name='getversion')
-    async def get_version(self, ctx: commands.Context, version_arg: str = "latest"):
-        """Sends a specific dictionary version file to the channel."""
-        version = version_arg
-        if version_arg.lower() == "latest":
-            version = self.dict_manager.find_latest_version()
-            await ctx.send(f"📖 Sending latest version: {version}")
-        else:
-            # Allow formats like "1.2.4" instead of requiring "v1.2.4"
-            if not version_arg.startswith('v'):
-                version = f"v{version_arg}"
-            else:
-                version = version_arg
-
+    async def get_version(self, ctx: commands.Context):
+        """Sends the current dictionary file to the channel."""
+        version = self.dict_manager.find_latest_version()
         content = self.dict_manager.get_dictionary_content(version)
         if content:
+            await ctx.send(f"📖 Sending the current dictionary ({version})")
             filename = self.dict_manager.get_filename(version)
             temp_filepath = f"/tmp/{filename}"
             with open(temp_filepath, "w", encoding="utf-8") as f:
@@ -53,7 +42,7 @@ class DictionaryCommands(commands.Cog):
             await ctx.send(file=discord.File(temp_filepath))
             os.remove(temp_filepath)
         else:
-            await ctx.send(f"Version `{version_arg}` not found.")
+            await ctx.send("Could not get the dictionary file.")
 
     @commands.command(name='stats')
     async def show_stats(self, ctx: commands.Context):
@@ -66,7 +55,6 @@ class DictionaryCommands(commands.Cog):
             return
 
         entry_count = count_dictionary_entries(content)
-        ety_count = content.count("Etymology:")
         size_kb = round(len(content.encode('utf-8')) / 1024, 1)
 
         cdt = pytz.timezone('America/Chicago')
@@ -283,40 +271,13 @@ class DictionaryCommands(commands.Cog):
         else:
             await ctx.send(f"No entries found containing '{query}'")
         
-    @commands.command(name='versions')
-    async def list_versions(self, ctx: commands.Context):
-        """Lists all available dictionary versions."""
-        files = self.dict_manager.github.list_dictionary_files()
-        if not files:
-            await ctx.send("No dictionary versions found on GitHub.")
-            return
-
-        versions_with_sizes = []
-        for filename in files:
-            m = re.search(r"v\.?(\d+)\.(\d+)\.(\d+)", filename, re.IGNORECASE)
-            if m:
-                version = f"v{m.group(1)}.{m.group(2)}.{m.group(3)}"
-                content = self.dict_manager.get_dictionary_content(version)
-                file_size = round(len(content.encode('utf-8')) / 1024, 1) if content else 0
-                versions_with_sizes.append((version, file_size))
-
-        versions_with_sizes.sort(key=lambda x: [int(i) for i in x[0][1:].split('.')])
-
-        version_list = [f"**{v[0]}** ({v[1]} KB)" for v in versions_with_sizes]
-        version_text = "\n".join(version_list)
-
-        msg = f"""{version_text}
-Use `!getversion <X.X.X>` to show any version."""
-
-        await ctx.send(msg)
-
     @commands.command(name='help')
     async def send_help_message(self, ctx: commands.Context):
         """Sends the help message for the bot."""
-        help_msg = f"""📖 **Dictionary Bot Commands:**
+        help_msg = """📖 **Dictionary Bot Commands:**
 Statistics and data viz: https://chadduffenshmoogle.github.io/dictionary-versions/
 
-`!getversion [version]` - Download a specific version or latest (default)
+`!getversion` - Download the current dictionary file
 `!stats` - Show dictionary statistics
 `!random` - Show a random dictionary entry
 `!random zoog` - Show a random zoog
@@ -324,7 +285,6 @@ Statistics and data viz: https://chadduffenshmoogle.github.io/dictionary-version
 `!search <query>` - Search for terms containing the query
 `!search -d <query>` - Search definitions only
 `!search -a <query>` - Search both terms and definitions
-`!versions` - List all available versions with added terms
 `!wordcloud [filter] [num] [-d]` - Generate word cloud (default 100 terms, -d for full definitions, filter optional)
 `!letterheatmap [-i]` - Letter frequency heatmap (all letters or -i for initial only)
 `!help` - Show this help message
