@@ -486,7 +486,7 @@ async def on_message(message):
                 await message.remove_reaction('✅', bot.user)
             else:
                 await message.add_reaction('❌')
-                await message.channel.send("❌ Could not add to Zoogliography.")
+                await message.channel.send(f"❌ Could not add '{zoog_text}' to Zoogliography: {dict_manager.zoog_error or 'unknown error (check the bot logs).'}")
         else:
             await message.channel.send("📝 Add something after `zoog: ` to add it.")
         return  # don't fall through to entry parsing or commands
@@ -504,7 +504,7 @@ async def on_message(message):
                 await message.remove_reaction('✅', bot.user)
             else:
                 await message.add_reaction('❌')
-                await message.channel.send(f"❌ Could not find '{dezoog_text}' in Zoogliography to remove.")
+                await message.channel.send(f"❌ Could not remove '{dezoog_text}' from Zoogliography: {dict_manager.zoog_error or 'unknown error (check the bot logs).'}")
         else:
             await message.channel.send("📝 Add something after `dezoog: ` to remove it.")
         return
