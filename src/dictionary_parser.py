@@ -23,7 +23,7 @@ def sort_key_ignore_punct(s: str) -> str:
     term = s.split(' (')[0] if ' (' in s else s
     term = term.lstrip(" '-\"")
     if term.lower().startswith('the '):
-        term = term[4:] + ', the'
+        term = term[4:].lstrip(" '-\"") + ', the'   # strip again so "the 'thsma" sorts under T, not #
     return term.lower()
 
 
