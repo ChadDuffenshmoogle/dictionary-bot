@@ -14,7 +14,7 @@ import re
 import asyncio
 from discord.ext import commands
 import random
-from datetime import datetime, timedelta, time
+from datetime import datetime, timedelta, time, timezone
 from zoneinfo import ZoneInfo
 import json
 from discord.ext import tasks
@@ -151,7 +151,7 @@ def build_idle_activity():
 
 # Tracks when a word was last successfully added, to know when to switch
 # to an idle activity. Resets on bot restart since it's in-memory only.
-last_word_time = datetime.utcnow()
+last_word_time = datetime.now(timezone.utc)
 idle_active = False
 
 @tasks.loop(minutes=30)
@@ -159,7 +159,7 @@ async def idle_status_checker():
     global idle_active
     if idle_active:
         return
-    if datetime.utcnow() - last_word_time >= timedelta(hours=12):
+    if datetime.now(timezone.utc) - last_word_time >= timedelta(hours=12):
         await bot.change_presence(activity=build_idle_activity())
         idle_active = True
 
@@ -419,7 +419,7 @@ async def handle_entry_message(message, edited=False):
         elif success:
             dict_manager.save_entry_message(message.id, parsed_entry.term)
 
-            last_word_time = datetime.utcnow()
+            last_word_time = datetime.now(timezone.utc)
             idle_active = False
 
             truncated_term = parsed_entry.term if len(parsed_entry.term) <= 50 else parsed_entry.term[:47] + '...'
