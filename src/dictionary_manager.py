@@ -84,7 +84,7 @@ class DictionaryManager:
         """Adds a new entry by preserving all original formatting and adding entry in alphabetical order."""
         cdt = pytz.timezone('America/Chicago')
         now = datetime.now(cdt)
-        timestamp = now.strftime("%B %d, %Y %I:%M %p CDT")
+        timestamp = now.strftime("%B %d, %Y %I:%M %p CT")
         logger.info(f"Adding new term: '{term}' at {timestamp}")
 
         # Find latest version
@@ -147,7 +147,7 @@ class DictionaryManager:
     def _zoog_timestamp(self) -> str:
         cdt = pytz.timezone('America/Chicago')
         now = datetime.now(cdt)
-        return now.strftime("%B %d, %Y %I:%M %p CDT")
+        return now.strftime("%B %d, %Y %I:%M %p CT")
 
     def _strip_zoog_header(self, content: str) -> str:
         """Removes the existing 'ZOOGLIOGRAPHY - <timestamp>' header line
@@ -313,7 +313,7 @@ class DictionaryManager:
             return True
 
         new_version = f"v{len(parse_dictionary_entries(latest_content))}"
-        timestamp = datetime.now(pytz.timezone('America/Chicago')).strftime("%B %d, %Y %I:%M %p CDT")
+        timestamp = datetime.now(pytz.timezone('America/Chicago')).strftime("%B %d, %Y %I:%M %p CT")
         new_content = self._update_header(header_part, new_version, timestamp) + "-----DICTIONARY PROPER-----" + new_body
 
         # This wording is on purpose: the stats script only counts commits that say "with new term" as new words,
