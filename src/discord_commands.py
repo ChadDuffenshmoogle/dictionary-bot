@@ -71,7 +71,7 @@ class DictionaryCommands(commands.Cog):
 
         cdt = pytz.timezone('America/Chicago')
         now = datetime.now(cdt)
-        formatted_datetime = now.strftime("%B %d, %Y %I:%M %p CDT")
+        formatted_datetime = now.strftime("%B %d, %Y %I:%M %p CT")
 
         stats_msg = f"""📊 **Unicyclist Dictionary Statistics** as of {formatted_datetime}:
 
