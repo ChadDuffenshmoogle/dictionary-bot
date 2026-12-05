@@ -26,6 +26,7 @@ class DictionaryManager:
     def __init__(self, github_api: GitHubAPI):
         self.github = github_api
         self._cache = {}  # Cache file contents to avoid repeated API calls
+        self.zoog_error = ""  # Plain-English reason the last zoog:/dezoog: failed, shown in Discord
 
     def find_latest_version(self) -> str:
         """Reads the version (like v4521) from the first line of the dictionary file."""
@@ -161,7 +162,13 @@ class DictionaryManager:
         just overwritten in place each time. Keeps a dictionary-style
         header (title + last-updated timestamp) at the top, refreshed on
         every change."""
-        existing = self.github.get_file_content("Zoogliography.txt") or ""
+        self.zoog_error = ""
+        existing = self.github.get_file_content("Zoogliography.txt")
+        if existing is None and self.github.last_status != 404:
+            # Reading failed: stop here so the whole list isn't overwritten by this one word
+            self.zoog_error = self.github.last_error
+            return False
+        existing = existing or ""
         body = self._strip_zoog_header(existing).strip("\n")
 
         # Keep the "Predicted Next Word" section (written by the stats
@@ -184,6 +191,7 @@ class DictionaryManager:
         if success:
             logger.info(f"Added to Zoogliography: {text}")
         else:
+            self.zoog_error = self.github.last_error
             logger.error(f"Failed to add to Zoogliography: {text}")
         return success
         
@@ -191,8 +199,10 @@ class DictionaryManager:
         """Removes a line matching `text` from Zoogliography.txt (exact
         match, case-insensitive, ignoring surrounding whitespace). Returns
         False if the file doesn't exist or no line matches."""
+        self.zoog_error = ""
         existing = self.github.get_file_content("Zoogliography.txt")
         if not existing:
+            self.zoog_error = self.github.last_error or "`Zoogliography.txt` is empty."
             return False
 
         body = self._strip_zoog_header(existing)
@@ -239,6 +249,7 @@ class DictionaryManager:
             new_lines.append(line)
 
         if not changed:
+            self.zoog_error = f"'{text}' isn't in the Zoogliography. It has to match a whole line, or one piece of a ` / ` line (capital letters don't matter)."
             logger.warning(f"'{text}' not found in Zoogliography, nothing removed")
             return False
 
@@ -250,6 +261,7 @@ class DictionaryManager:
         if success:
             logger.info(f"Removed from Zoogliography: {text}")
         else:
+            self.zoog_error = self.github.last_error
             logger.error(f"Failed to remove from Zoogliography: {text}")
         return success
         
