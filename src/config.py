@@ -17,9 +17,6 @@ GITHUB_OWNER = "ChadDuffenshmoogle"
 GITHUB_REPO = "dictionary-versions"  # ← Changed from "dictionary-bot"  
 GITHUB_BRANCH = "main"
 
-# IMPORTANT: Fix the environment variable name
-# The bot code expects YOUR_GITHUB_PAT, so we'll rename this variable.
-GITHUB_TOKEN = os.environ.get('YOUR_GITHUB_PAT')
 YOUR_GITHUB_PAT = os.environ.get('YOUR_GITHUB_PAT') # We'll keep this variable name in this file for clarity and for the bot to be able to use it
 
 # Dictionary File Configuration
