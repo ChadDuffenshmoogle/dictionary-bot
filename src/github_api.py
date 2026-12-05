@@ -212,42 +212,6 @@ class GitHubAPI:
             logger.error(f"Error creating/updating file {file_path}: {e}")
             return False
 
-    def update_file(self, file_path: str, content: str, message: str) -> bool:
-        """Updates a file in the repository with new content."""
-        return self.create_or_update_file(file_path, content, message)
-
-    def create_file(self, file_path: str, content: str, message: str) -> bool:
-        """Creates a new file in the repository."""
-        return self.create_or_update_file(file_path, content, message)
-
-    def delete_file(self, file_path: str, message: str) -> bool:
-        """Deletes a file from the repository."""
-        try:
-            sha = self.get_file_sha(file_path)
-            if not sha:
-                logger.error(f"Failed to get SHA for file to delete: {file_path}")
-                return False
-
-            url = f"{self.base_url}/{file_path}"
-            payload = {
-                "message": message,
-                "sha": sha,
-                "branch": GITHUB_BRANCH
-            }
-            
-            response = requests.delete(url, headers=self.headers, json=payload)
-            
-            if response.status_code == 200:
-                logger.info(f"Successfully deleted file: {file_path}")
-                return True
-            else:
-                logger.error(f"Failed to delete file: {file_path}")
-                logger.error(f"Status: {response.status_code}, Response: {response.text}")
-                return False
-        except Exception as e:
-            logger.error(f"Error deleting file {file_path}: {e}")
-            return False
-
     def list_commits(self, max_pages: int = 100) -> list:
         """Lists recent commits on the branch, newest first (100 per page)."""
         commits_url = f"https://api.github.com/repos/{GITHUB_OWNER}/{GITHUB_REPO}/commits"
