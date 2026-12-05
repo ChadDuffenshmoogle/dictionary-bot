@@ -1,14 +1,13 @@
 # src/main.py
 # Bot entry point: Discord client setup, on_message entry/zoog parsing, editing an entry by editing its message, status rotation, and the daily streak-nudge task.
 # Related files (what this file needs for certain things):
-# - src/config.py: tokens, channel IDs, ENTRY_PATTERN, nudge settings, logger.
+# - src/config.py: tokens, channel IDs, nudge settings, logger.
 # - src/github_api.py: reading/writing files and commits on GitHub (streak, nudge state).
 # - src/dictionary_manager.py: add_entry, replace_entry (edited messages), get/save_entry_message, add_to_zoogliography, remove_from_zoogliography (the zoog: / dezoog: commands).
 # - src/dictionary_parser.py: parse_message_as_entry (turns a message into a dictionary entry).
 # - src/discord_commands.py: the ! commands (!stats, !random, !streak, !help), which also import helpers from this file.
 # - Autozoog rejection: not handled in this file, so check the file that creates autozoogs.
 
-import os
 import discord
 import re
 import asyncio
@@ -20,7 +19,7 @@ import json
 from discord.ext import tasks
 
 # Import modules from our new modular structure
-from .config import DISCORD_TOKEN, logger, ENTRY_PATTERN, NUDGE_CHANNEL_ID, NUDGE_STATE_FILE
+from .config import DISCORD_TOKEN, logger, NUDGE_CHANNEL_ID, NUDGE_STATE_FILE
 from .github_api import GitHubAPI
 from .dictionary_manager import DictionaryManager
 from .discord_commands import DictionaryCommands
