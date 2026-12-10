@@ -110,6 +110,7 @@ class DictionaryManager:
             
             # Find insertion point and insert new entry in body
             new_body = self._insert_entry_in_body(body_part, term, new_entry_text)
+            new_body = self._sort_body(new_body)   # keep the whole file in order, not just the new word
             
             # Reconstruct the file
             new_content = new_header + "-----DICTIONARY PROPER-----" + new_body
@@ -324,7 +325,7 @@ class DictionaryManager:
         if sections is None:
             sections = [{"pos": pos, "defs": [{"text": definition, "example": ""}]}]
         new_entry_text = self._format_new_entry(term, sections, etymology, pronunciation)
-        new_body = self._insert_entry_in_body('\n'.join(lines), term, new_entry_text)
+        new_body = self._sort_body(self._insert_entry_in_body('\n'.join(lines), term, new_entry_text))
         if new_body == body_part:
             logger.info(f"Entry '{old_term}' is already up to date, nothing to save.")
             return True
@@ -471,6 +472,27 @@ class DictionaryManager:
             lines.append("")
         
         return '\n'.join(lines)
+
+    def _sort_body(self, body_part: str) -> str:
+        """Re-sorts every entry in the dictionary body, so entries that ended up out of order
+        (old sorting rules, wiki edits) move to the right spot. Each entry keeps its exact text,
+        including any loose lines under it (those stay attached to the entry above them).
+        Entries with the same sort key keep their current order. One blank line goes between entries."""
+        lines = body_part.split('\n')
+        units = self._parse_units(lines)
+        if not units:
+            return body_part
+        starts = [u[1] for u in units]
+        prefix = lines[:starts[0]]                      # anything before the first entry stays on top
+        chunks = []
+        for n, (key, start, _end, _term) in enumerate(units):
+            stop = starts[n + 1] if n + 1 < len(starts) else len(lines)
+            chunk = lines[start:stop]
+            while chunk and not chunk[-1].strip():     # trailing blank lines are rebuilt below
+                chunk.pop()
+            chunks.append((key, '\n'.join(chunk)))
+        chunks.sort(key=lambda c: c[0])                # sort() keeps ties in their current order
+        return '\n'.join(prefix + ['']) + '\n\n'.join(text for _key, text in chunks) + '\n'
 
     def _extract_term_from_line(self, line: str) -> Optional[str]:
         """Extract the main term from a line for sorting purposes."""
