@@ -13,7 +13,9 @@ DIVIDER = "-" * 45
 PROPER_MARK = "-----DICTIONARY PROPER-----"
 
 # Lines that belong to an entry but are not its "term (pos) - definition" line.
-META_PREFIXES = ('etymology:', 'ex:', 'example:', 'examples:', 'derived terms:',
+# Etymology can be written as Etymology:, Etymol:, Etym:, Ety: (a period instead of or before the colon also works, like "Ety." or "Etym.:").
+ETY_LINE = r'^(?:etymology|etymol|etym|ety)(?:\.\s*:?|\s*:)\s*(.*)$'
+META_PREFIXES = ('etymology:', 'etymol:', 'etymol.', 'etym:', 'etym.', 'ety:', 'ety.', 'ex:', 'example:', 'examples:', 'derived terms:',
                  'notes:', 'pronunciation:', 'synonym:', 'synonyms:', 'antonym:',
                  'antonyms:', '- ')
 
@@ -196,7 +198,7 @@ def count_dictionary_entries(content: str) -> int:
 #   + another meaning of the same part of speech      (or "2. another meaning")
 #   Ex: an example sentence for the meaning just above it (use several Ex: lines for several examples)
 #   (v.) - a meaning as a different part of speech    (starts a new section)
-#   Etymology: where the word came from
+#   Etymology: where the word came from (Etymol:, Etym:, Ety: work too)
 #   Pron: /ipa/
 #
 # Plain "word (pos) - definition" still works exactly as before.
@@ -212,7 +214,7 @@ def parse_message_as_entry(content: str) -> Optional[DictionaryEntry]:
     last = None
 
     for line in lines:
-        m = re.match(r'^etymology:\s*(.*)$', line, re.IGNORECASE)
+        m = re.match(ETY_LINE, line, re.IGNORECASE)
         if m:
             etymology.append(m.group(1).strip()); last = 'ety'; continue
         m = re.match(r'^(?:pronunciation|pron):\s*(.*)$', line, re.IGNORECASE)
