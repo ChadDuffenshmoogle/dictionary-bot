@@ -107,20 +107,22 @@ NUDGE_CATEGORY_WEIGHTS = {'common': 79, 'infrequent': 20, 'rare': 1}
 # Sent for 4 seconds when a newly coined word was in the Zoogliography and got removed from it.
 DEZOOG_MESSAGES = {
     'common': [
-        "🦠➡️📖 '{word}' has been de-zooged!",
+        "📖 '{word}' has been de-zooged!",
         "'{word}' is officially de-zooged. ✅",
         "One less zoog! '{word}' finally has a meaning. 📖",
-        "'{word}' has left the Zoogliography. 👋",
+        "The Zoogliography waves goodbye to '{word}'. 👋",
         "De-zoog complete: '{word}' 🧹",
     ],
     'infrequent': [
         "'{word}' graduated from the Zoogliography. 🎓",
-        "The zoog '{word}' has been defined at last. The prophecy is fulfilled. 📜",
-        "'{word}' went from zoog to word. Character development. 📈",
+        "'{word}' has transcended the Zoogliography. 🪽",
+        "The zoog '{word}' has been defined at last. 📜",
+        "'{word}' went from zoog to word. The Cyclexicon rejoiceth.",
+        "'{word}' is a zoog no more. Zooglio would be proud.",
     ],
     'rare': [
-        "A zoog no more. '{word}' has a meaning now. 🥹",
-        "🚨 ZOOG DOWN 🚨 '{word}' has been coined!",
+        "A zoog no more. '{word}' has beed defined. 🥹",
+        "🚨 ZOOG DEFINED 🚨 '{word}' has been coined!",
     ],
 }
 DEZOOG_CATEGORY_WEIGHTS = {'common': 79, 'infrequent': 20, 'rare': 1}
