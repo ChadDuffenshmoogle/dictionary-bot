@@ -369,7 +369,7 @@ ENTRY_INDICATORS = [
     r'\([^)]*\)\s*-',  # (pos) - definition pattern
     r'\w+\s*\([^)]*\)\s*-\s*.+',  # word (pos) - definition
     r'Ety(?:m(?:ol(?:ogy)?)?)?(?:\.\s*:?|\s*:)',  # Etymology section (Etymology:, Etymol:, Etym:, Ety:)
-    r'Pron(unciation)?:\s*',  # Pronunciation line
+    r'Pr(on(unciation)?)?:\s*',  # Pronunciation line (Pronunciation:, Pron:, Pr:)
     r'Ex:\s*',  # Examples
     r'/[^/]+/',  # Phonetic notation
     r'\(pronounced:'  # Pronunciation notes
