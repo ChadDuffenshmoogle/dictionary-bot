@@ -1,6 +1,6 @@
 # fly.toml app configuration file for Discord bot
 app = "dictionary-bot"
-primary_region = "ord"  # Chicago region (close to NIU)
+primary_region = "iad"  # Ashburn, VA: the closest Fly region to Chicago/NIU now that ORD is closing (early 2027)
 
 [build]
   # Dockerfile in repo root is used automatically
@@ -15,7 +15,7 @@ primary_region = "ord"  # Chicago region (close to NIU)
   strategy = "immediate"
 
 [placement]
-  regions = ["ord"]
+  regions = ["iad"]
 
 # No [http_service] or [[services]] -- this bot doesn't serve HTTP traffic,
 # and a plain worker process with no service block isn't subject to Fly's
