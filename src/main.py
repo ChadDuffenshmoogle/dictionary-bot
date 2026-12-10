@@ -104,6 +104,38 @@ NUDGE_MESSAGES = {
 }
 NUDGE_CATEGORY_WEIGHTS = {'common': 79, 'infrequent': 20, 'rare': 1}
 
+# Sent for 4 seconds when a newly coined word was in the Zoogliography and got removed from it.
+DEZOOG_MESSAGES = {
+    'common': [
+        "🦠➡️📖 '{word}' has been de-zooged!",
+        "'{word}' is officially de-zooged. ✅",
+        "One less zoog! '{word}' finally has a meaning. 📖",
+        "'{word}' has left the Zoogliography. 👋",
+        "De-zoog complete: '{word}' 🧹",
+    ],
+    'infrequent': [
+        "'{word}' graduated from the Zoogliography. 🎓",
+        "The zoog '{word}' has been defined at last. The prophecy is fulfilled. 📜",
+        "'{word}' went from zoog to word. Character development. 📈",
+    ],
+    'rare': [
+        "A zoog no more. '{word}' has a meaning now. 🥹",
+        "🚨 ZOOG DOWN 🚨 '{word}' has been coined!",
+    ],
+}
+DEZOOG_CATEGORY_WEIGHTS = {'common': 79, 'infrequent': 20, 'rare': 1}
+
+
+async def announce_dezoog(channel, term: str):
+    """Removes a just-coined word from the Zoogliography if it's there, and says so for 4 seconds."""
+    result = dict_manager.dezoog_coined_word(term)
+    shown = term if len(term) <= 50 else term[:47] + '...'
+    if result:
+        category = random.choices(list(DEZOOG_CATEGORY_WEIGHTS), weights=list(DEZOOG_CATEGORY_WEIGHTS.values()), k=1)[0]
+        await channel.send(random.choice(DEZOOG_MESSAGES[category]).format(word=shown), delete_after=4)
+    elif result is None:
+        await channel.send(f"⚠️ Couldn't de-zoog '{shown}' ({dict_manager.zoog_error or 'unknown error'}). Try `dezoog: {shown}`.", delete_after=4)
+
 DRY_SPELL_DAYS = 10
 DRY_SPELL_MESSAGES = {
     'common': [
@@ -413,6 +445,8 @@ async def handle_entry_message(message, edited=False):
                 dict_manager.save_entry_message(message.id, parsed_entry.term)
             await message.add_reaction('✅')
             logger.info(f"Successfully updated entry: {old_term} -> {parsed_entry.term}")
+            if old_term.lower() != parsed_entry.term.lower():   # renamed: the new word may be a zoog
+                await announce_dezoog(message.channel, parsed_entry.term)
             await asyncio.sleep(4)
             await message.remove_reaction('✅', bot.user)
         elif success:
@@ -431,6 +465,7 @@ async def handle_entry_message(message, edited=False):
             word_number = len(entries)
             status_text = f"🔤 #{word_number}: {truncated_term}"
             await bot.change_presence(activity=discord.CustomActivity(name=status_text))
+            await announce_dezoog(message.channel, parsed_entry.term)
 
             # Remove the reaction after 4 seconds
             await asyncio.sleep(4)
