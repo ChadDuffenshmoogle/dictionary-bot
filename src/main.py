@@ -1,9 +1,9 @@
 # src/main.py
-# Bot entry point: Discord client setup, on_message entry/zoog parsing, editing an entry by editing its message, status rotation, and the daily streak-nudge task.
+# Bot entry point: Discord client setup, on_message entry/zoog parsing, editing an entry by editing its message, auto de-zooging coined words (with a 4-second random message), status rotation, and the daily streak-nudge task.
 # Related files (what this file needs for certain things):
 # - src/config.py: tokens, channel IDs, nudge settings, logger.
 # - src/github_api.py: reading/writing files and commits on GitHub (streak, nudge state).
-# - src/dictionary_manager.py: add_entry, replace_entry (edited messages), get/save_entry_message, add_to_zoogliography, remove_from_zoogliography (the zoog: / dezoog: commands).
+# - src/dictionary_manager.py: add_entry, replace_entry (edited messages), get/save_entry_message, add_to_zoogliography, remove_from_zoogliography (the zoog: / dezoog: commands), dezoog_coined_word (auto de-zoog after a word is coined or renamed).
 # - src/dictionary_parser.py: parse_message_as_entry (turns a message into a dictionary entry).
 # - src/discord_commands.py: the ! commands (!stats, !random, !streak, !help), which also import helpers from this file.
 # - Autozoog rejection: not handled in this file, so check the file that creates autozoogs.
