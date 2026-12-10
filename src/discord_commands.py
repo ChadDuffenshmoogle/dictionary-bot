@@ -303,6 +303,7 @@ Etymology: from Latin whatever
 word (v) - definition
 - Example: This is how you use it
 ```
+(`Ety:`, `Etym:` or `Etymol:` work in place of `Etymology:`.)
 **Undefined word storage:**
 ```
 zoog: 
