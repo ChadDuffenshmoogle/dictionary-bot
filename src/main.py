@@ -368,7 +368,7 @@ async def on_ready():
 ENTRY_INDICATORS = [
     r'\([^)]*\)\s*-',  # (pos) - definition pattern
     r'\w+\s*\([^)]*\)\s*-\s*.+',  # word (pos) - definition
-    r'Etymology:\s*',  # Etymology section
+    r'Ety(?:m(?:ol(?:ogy)?)?)?(?:\.\s*:?|\s*:)',  # Etymology section (Etymology:, Etymol:, Etym:, Ety:)
     r'Pron(unciation)?:\s*',  # Pronunciation line
     r'Ex:\s*',  # Examples
     r'/[^/]+/',  # Phonetic notation
@@ -413,7 +413,7 @@ async def handle_entry_message(message, edited=False):
         logger.info("Message had definition indicators but couldn't be parsed as entry")
         # Maybe send a helpful message about format if it really looks like they're trying
         if re.search(r'\([^)]*\)\s*-', content):
-            await message.reply("📝 I detected what looks like a dictionary entry, but couldn't parse it. Make sure it follows the format: `word (pos) - definition` (extras: `+ another meaning`, `Ex: example`, `(v.) - other part of speech`, `Etymology: ...`, `Pron: ...`). You can fix it by editing your message and I'll try again.", mention_author=False)
+            await message.reply("📝 I detected what looks like a dictionary entry, but couldn't parse it. Make sure it follows the format: `word (pos) - definition` (extras: `+ another meaning`, `Ex: example`, `(v.) - other part of speech`, `Etymology: ...` or `Ety: ...`, `Pron: ...`). You can fix it by editing your message and I'll try again.", mention_author=False)
         return False
 
     logger.info(f"Successfully parsed entry: {parsed_entry.term} ({parsed_entry.pos})")
