@@ -16,7 +16,7 @@ PROPER_MARK = "-----DICTIONARY PROPER-----"
 # Etymology can be written as Etymology:, Etymol:, Etym:, Ety: (a period instead of or before the colon also works, like "Ety." or "Etym.:").
 ETY_LINE = r'^(?:etymology|etymol|etym|ety)(?:\.\s*:?|\s*:)\s*(.*)$'
 META_PREFIXES = ('etymology:', 'etymol:', 'etymol.', 'etym:', 'etym.', 'ety:', 'ety.', 'ex:', 'example:', 'examples:', 'derived terms:',
-                 'notes:', 'pronunciation:', 'synonym:', 'synonyms:', 'antonym:',
+                 'notes:', 'pronunciation:', 'pron:', 'pr:', 'synonym:', 'synonyms:', 'antonym:',
                  'antonyms:', '- ')
 
 
@@ -217,7 +217,7 @@ def parse_message_as_entry(content: str) -> Optional[DictionaryEntry]:
         m = re.match(ETY_LINE, line, re.IGNORECASE)
         if m:
             etymology.append(m.group(1).strip()); last = 'ety'; continue
-        m = re.match(r'^(?:pronunciation|pron):\s*(.*)$', line, re.IGNORECASE)
+        m = re.match(r'^(?:pronunciation|pron|pr):\s*(.*)$', line, re.IGNORECASE)   # Pr: works too
         if m:
             pronunciation = m.group(1).strip(); last = 'pron'; continue
         m = re.match(r'^(?:-\s*)?(?:examples?|ex):\s*(.*)$', line, re.IGNORECASE)
