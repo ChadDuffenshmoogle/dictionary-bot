@@ -183,19 +183,12 @@ class DictionaryManager:
             logger.error(f"Failed to add to Zoogliography: {text}")
         return success
         
-    def remove_from_zoogliography(self, text: str) -> bool:
-        """Removes a line matching `text` from Zoogliography.txt (exact
-        match, case-insensitive, ignoring surrounding whitespace). Returns
-        False if the file doesn't exist or no line matches."""
-        self.zoog_error = ""
-        existing = self.github.get_file_content("Zoogliography.txt")
-        if not existing:
-            self.zoog_error = self.github.last_error or "`Zoogliography.txt` is empty."
-            return False
-
+    def _remove_zoog_lines(self, existing: str, targets: set):
+        """Goes through every section of Zoogliography.txt (the main list, Predicted Next Word,
+        Predicted Nonsense Word and Rejected Predictions) and removes anything that exactly matches
+        one of `targets` (already lowercase). Returns (new file text, whether anything was removed)."""
         body = self._strip_zoog_header(existing)
         lines = body.split("\n")
-        target = text.strip().lower()
         new_lines = []
         changed = False
         in_rejected = False
@@ -206,29 +199,31 @@ class DictionaryManager:
                 continue
             if line.strip().startswith("---"):
                 in_rejected = False
+                new_lines.append(line)   # section headings (and the Seed line) are never removed
+                continue
             if in_rejected and line.strip():
                 if " | " in line:
                     # Rejected autozoog saved as "word | match": remove the whole line if the word matches
-                    if line.split(" | ")[0].strip().lower() == target:
+                    if line.split(" | ")[0].strip().lower() in targets:
                         changed = True
                         continue
                 else:
                     # Older rejected autozoogs share one comma-separated line: remove only the matching piece
                     parts = [p.strip() for p in line.split(",") if p.strip()]
-                    kept = [p for p in parts if p.lower() != target]
+                    kept = [p for p in parts if p.lower() not in targets]
                     if len(kept) < len(parts):
                         changed = True
                         if kept:
                             new_lines.append(", ".join(kept))
                         continue
-            if line.strip().lower() == target:
+            if line.strip().lower() in targets:
                 # Whole line matches: remove the entire line
                 changed = True
                 continue
             if "/" in line:
                 # Slash-joined zoog: remove only the matching piece
                 parts = [p.strip() for p in line.split("/")]
-                kept = [p for p in parts if p.lower() != target]
+                kept = [p for p in parts if p.lower() not in targets]
                 if len(kept) < len(parts):
                     changed = True
                     if kept:
@@ -236,15 +231,26 @@ class DictionaryManager:
                     continue
             new_lines.append(line)
 
+        new_body = "\n".join(new_lines).strip("\n")
+        return f"ZOOGLIOGRAPHY - {self._zoog_timestamp()}\n\n{new_body}", changed
+
+    def remove_from_zoogliography(self, text: str) -> bool:
+        """Removes a line matching `text` from Zoogliography.txt (exact
+        match, case-insensitive, ignoring surrounding whitespace). Returns
+        False if the file doesn't exist or no line matches."""
+        self.zoog_error = ""
+        existing = self.github.get_file_content("Zoogliography.txt")
+        if not existing:
+            self.zoog_error = self.github.last_error or "`Zoogliography.txt` is empty."
+            return False
+
+        new_content, changed = self._remove_zoog_lines(existing, {text.strip().lower()})
         if not changed:
             self.zoog_error = f"'{text}' isn't in the Zoogliography. It has to match a whole line, or one piece of a ` / ` line (capital letters don't matter)."
             logger.warning(f"'{text}' not found in Zoogliography, nothing removed")
             return False
 
-        new_body = "\n".join(new_lines).strip("\n")
-        new_content = f"ZOOGLIOGRAPHY - {self._zoog_timestamp()}\n\n{new_body}"
         commit_message = f"Remove from Zoogliography: '{text[:60]}'"
-
         success = self.github.create_or_update_file("Zoogliography.txt", new_content, commit_message)
         if success:
             logger.info(f"Removed from Zoogliography: {text}")
@@ -252,7 +258,30 @@ class DictionaryManager:
             self.zoog_error = self.github.last_error
             logger.error(f"Failed to remove from Zoogliography: {text}")
         return success
-        
+
+    def dezoog_coined_word(self, term: str):
+        """Called after a word is coined. Removes the word, and each of its " / " spellings, from
+        every section of the Zoogliography (exact matches only, capital letters don't matter).
+        Returns True if something was removed, False if it wasn't a zoog, or None if the save failed
+        (the reason is in self.zoog_error)."""
+        self.zoog_error = ""
+        targets = {term.strip().lower()} | {p.strip().lower() for p in re.split(r"\s+/\s+", term) if p.strip()}
+        existing = self.github.get_file_content("Zoogliography.txt")
+        if not existing:
+            if self.github.last_status == 404:
+                return False
+            self.zoog_error = self.github.last_error or "couldn't read `Zoogliography.txt`."
+            return None
+        new_content, changed = self._remove_zoog_lines(existing, targets)
+        if not changed:
+            return False
+        if self.github.create_or_update_file("Zoogliography.txt", new_content, f"De-zoog coined word: '{term[:60]}'"):
+            logger.info(f"De-zooged coined word: {term}")
+            return True
+        self.zoog_error = self.github.last_error
+        logger.error(f"Failed to de-zoog coined word: {term}")
+        return None
+
     def get_zoogs(self) -> List[str]:
         """Returns the Zoogliography lines, excluding the header and the
         'Predicted Next Word' section."""
