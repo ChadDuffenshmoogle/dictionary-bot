@@ -24,7 +24,8 @@ def sort_key_ignore_punct(s: str) -> str:
     term = re.sub(r"^[\W_]+", "", term)   # drop any leading symbols (', ", -, *, ...) so they sort by their first letter
     if term.lower().startswith('the '):
         term = re.sub(r"^[\W_]+", "", term[4:]) + ', the'   # strip again so "the 'thsma" sorts under T, not #
-    return term.lower()
+    # Punctuation anywhere in the word is ignored (p'pmpic sorts as ppmpic); spaces still count.
+    return re.sub(r"[^\w ]|_", "", term).lower()
 
 
 def _is_meta_line(line: str) -> bool:
