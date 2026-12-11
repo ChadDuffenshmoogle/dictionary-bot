@@ -117,6 +117,83 @@ class DictionaryCommands(commands.Cog):
             logger.error(f"!scanhistory failed: {error}")
             await ctx.send(f"❌ The scan failed: {error}")
 
+    @commands.command(name='findmissing')
+    @commands.has_permissions(manage_guild=True)
+    async def find_missing(self, ctx: commands.Context):
+        """Admins only. Lists messages from before Sep 1, 2025 that look like a word being defined,
+        where that word is in neither the dictionary nor the Zoogliography (so it may have been missed).
+
+        Two kinds of match, saved to Missed_Entries.json in the dictionary repo:
+          - "entry": the proper format, "word (pos) - definition"
+          - "loose": "word - definition" (1 to 4 words before the dash), which older posts often used.
+            These are less certain and may include ordinary chat.
+        Only the earliest message per word is kept. Dates are Central time. No authors are saved."""
+        import json
+        from zoneinfo import ZoneInfo
+        content = self.dict_manager.get_dictionary_content(self.dict_manager.find_latest_version())
+        if not content:
+            await ctx.send("❌ Couldn't read the dictionary, so the search didn't start.")
+            return
+        known = set()
+        for term in [e.term for e in parse_dictionary_entries(content)] + self.dict_manager.get_zoogs():
+            for part in re.split(r"\s*/\s*", term):
+                if part.strip():
+                    known.add(part.strip().lower())
+        loose_re = re.compile(r"^([^\s\-–—:][^\n]{0,40}?)\s+[-–—]\s+(\S.{2,})")
+        central = ZoneInfo("America/Chicago")
+        found = {}
+        status = await ctx.send("🔎 Looking for missed words before Sep 2025…")
+        cutoff = datetime(2025, 9, 1, tzinfo=timezone.utc)
+        count = 0
+        async for msg in ctx.channel.history(limit=None, oldest_first=True, before=cutoff):
+            count += 1
+            text = (msg.content or "").strip()
+            if msg.author.bot or not text or text.startswith(("!", "zoog:", "dezoog:", "http")):
+                continue
+            first_line = text.split("\n", 1)[0].strip().strip("*_")
+            parsed = parse_message_as_entry(text)
+            if parsed:
+                word, kind = parsed.term.strip(), "entry"
+            else:
+                m = loose_re.match(first_line)
+                if not m or len(m.group(1).split()) > 4:
+                    continue
+                word, kind = m.group(1).strip().strip('"*_'), "loose"
+            parts = [p.strip().lower() for p in re.split(r"\s*/\s*", word) if p.strip()]
+            if not parts or any(p in known for p in parts) or word.lower() in found:
+                continue
+            found[word.lower()] = {
+                "word": word,
+                "kind": kind,
+                "when_ct": msg.created_at.astimezone(central).strftime("%b %d, %Y %I:%M %p CT"),
+                "link": msg.jump_url,
+                "message": text[:300],
+            }
+        results = list(found.values())   # already oldest first
+        out = {"note": "Possible missed words: messages before Sep 1, 2025 that look like a definition, for a word that is "
+                       "in neither the dictionary nor the Zoogliography. 'entry' = proper format, 'loose' = 'word - definition'.",
+               "entry": [r for r in results if r["kind"] == "entry"],
+               "loose": [r for r in results if r["kind"] == "loose"]}
+        for group in ("entry", "loose"):
+            for r in out[group]:
+                r.pop("kind")
+        ok = self.dict_manager.github.create_or_update_file(
+            "Missed_Entries.json", json.dumps(out, indent=1, ensure_ascii=False),
+            f"Find missed words: {len(out['entry'])} entry-format, {len(out['loose'])} loose [skip ci]")
+        await status.edit(content=(
+            f"{'✅' if ok else '⚠️'} Checked {count:,} messages before Sep 2025.\n"
+            f"• Proper entries not in the dictionary or Zoogliography: **{len(out['entry'])}**\n"
+            f"• \"word - definition\" posts not in either: **{len(out['loose'])}**\n"
+            + ("Saved to `Missed_Entries.json`." if ok else "Saving to GitHub failed, check the bot log.")))
+
+    @find_missing.error
+    async def find_missing_error(self, ctx: commands.Context, error):
+        if isinstance(error, commands.MissingPermissions):
+            await ctx.send("Only server admins (Manage Server permission) can run `!findmissing`.")
+        else:
+            logger.error(f"!findmissing failed: {error}")
+            await ctx.send(f"❌ The search failed: {error}")
+
     @commands.command(name='getversion')
     async def get_version(self, ctx: commands.Context):
         """Sends the current dictionary file to the channel."""
