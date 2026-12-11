@@ -278,10 +278,34 @@ class DictionaryManager:
             return False
         if self.github.create_or_update_file("Zoogliography.txt", new_content, f"De-zoog coined word: '{term[:60]}'"):
             logger.info(f"De-zooged coined word: {term}")
+            self.add_to_former_zoogs(term)
             return True
         self.zoog_error = self.github.last_error
         logger.error(f"Failed to de-zoog coined word: {term}")
         return None
+
+    def add_to_former_zoogs(self, term: str) -> bool:
+        """Adds a just-de-zooged word to the "Former Zoogs" category on the website (site/categories.json).
+        A failure here is only logged: the word is already coined and de-zooged either way."""
+        cats = self.github.get_json_file("site/categories.json", {}) or {}
+        cat_list = cats.get("categories")
+        if not isinstance(cat_list, list):
+            logger.warning("Couldn't read site/categories.json, so the word wasn't added to Former Zoogs")
+            return False
+        cat = next((c for c in cat_list if c.get("name") == "Former Zoogs"), None)
+        if cat is None:
+            cat = {"name": "Former Zoogs", "words": []}
+            cat_list.append(cat)
+            cat_list.sort(key=lambda c: c["name"].lower())
+        if any(w.lower() == term.lower() for w in cat["words"]):
+            return True
+        cat["words"].append(term)
+        ok = self.github.create_or_update_file(
+            "site/categories.json", json.dumps(cats, indent=2, ensure_ascii=False) + "\n",
+            f"Edit categories: add '{term[:60]}' to Former Zoogs")
+        if not ok:
+            logger.warning(f"Couldn't add '{term}' to Former Zoogs")
+        return ok
 
     def get_zoogs(self) -> List[str]:
         """Returns the Zoogliography lines, excluding the header and the
