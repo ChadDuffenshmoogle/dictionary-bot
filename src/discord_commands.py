@@ -31,7 +31,7 @@ class DictionaryCommands(commands.Cog):
     @commands.command(name='scanhistory')
     @commands.has_permissions(manage_guild=True)
     async def scan_history(self, ctx: commands.Context):
-        """Admins only. Reads this channel's whole message history to find when old words were coined.
+        """Admins only. Reads this channel's messages from before Sep 1, 2025 to find when old words were coined.
 
         Saves two files to the dictionary repo:
           - Word_Dates.json: words whose original entry message was found ("word (pos) - definition"),
@@ -56,9 +56,12 @@ class DictionaryCommands(commands.Cog):
         mention_re = re.compile(r"(?<![\w])(?:" + "|".join(map(re.escape, spellings)) + r")(?![\w])", re.IGNORECASE)
 
         exact, mentions = {}, {}
-        status = await ctx.send("🔎 Scanning the channel history… 0 messages so far.")
+        status = await ctx.send("🔎 Scanning the channel history before Sep 2025… 0 messages so far.")
         count = 0
-        async for msg in ctx.channel.history(limit=None, oldest_first=True):
+        # Words added after Aug 13, 2025 already have exact dates from the commit history, so only
+        # messages before Sep 1, 2025 are read (a couple of weeks of overlap, to be safe).
+        cutoff = datetime(2025, 9, 1, tzinfo=timezone.utc)
+        async for msg in ctx.channel.history(limit=None, oldest_first=True, before=cutoff):
             count += 1
             if count % 2000 == 0:
                 await status.edit(content=f"🔎 Scanning the channel history… {count:,} messages so far.")
