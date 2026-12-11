@@ -82,10 +82,16 @@ class DictionaryCommands(commands.Cog):
                     mentions[term].append({"timestamp": when, "message_id": str(msg.id),
                                            "snippet": msg.content[start:m.end() + 60].replace("\n", " ")})
 
+        # Dates picked by hand from the review file are kept, so re-running the scan never loses them.
+        old = self.dict_manager.github.get_json_file("Word_Dates.json", {}) or {}
+        for term, info in (old.get("words") or {}).items():
+            if info.get("source") == "review" and term not in exact and term in set(spelling_to_term.values()):
+                exact[term] = info
         all_terms = sorted(set(spelling_to_term.values()), key=str.lower)
         review = {t: mentions[t] for t in all_terms if t not in exact and t in mentions}
         missing = [t for t in all_terms if t not in exact and t not in mentions]
-        dates_file = {"scanned": datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+        dates_file = {"note": 'Entries with "source": "review" were picked by hand from Word_Dates_Review.json and are kept when the scan runs again.',
+                      "scanned": datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
                       "channel_id": str(ctx.channel.id), "words": dict(sorted(exact.items(), key=lambda kv: kv[0].lower()))}
         review_file = {"scanned": dates_file["scanned"], "channel_id": dates_file["channel_id"],
                        "note": "Words without an entry-format message. Each has up to 3 of the earliest messages that mention it.",
