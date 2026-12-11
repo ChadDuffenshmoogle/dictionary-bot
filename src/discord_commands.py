@@ -6,10 +6,10 @@ import os
 import random
 import re
 import pytz
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 from discord.ext import commands
-from .dictionary_parser import count_dictionary_entries
+from .dictionary_parser import count_dictionary_entries, parse_dictionary_entries, parse_message_as_entry
 from wordcloud import WordCloud
 import matplotlib
 matplotlib.use('Agg')  # Set backend before importing pyplot
@@ -27,6 +27,86 @@ class DictionaryCommands(commands.Cog):
         self.bot = bot
         self.dict_manager = dict_manager
         logger.info("DictionaryCommands cog initialized.")
+
+    @commands.command(name='scanhistory')
+    @commands.has_permissions(manage_guild=True)
+    async def scan_history(self, ctx: commands.Context):
+        """Admins only. Reads this channel's whole message history to find when old words were coined.
+
+        Saves two files to the dictionary repo:
+          - Word_Dates.json: words whose original entry message was found ("word (pos) - definition"),
+            with the exact date and time and the message id. The stats and Wrapped use these.
+          - Word_Dates_Review.json: words with no entry message, with the first few messages that mention
+            them (date, link, and a short snippet) so a person can pick the right date by hand.
+        Message authors are not saved. Running it again rebuilds both files from scratch."""
+        import json
+        content = self.dict_manager.get_dictionary_content(self.dict_manager.find_latest_version())
+        if not content:
+            await ctx.send("❌ Couldn't read the dictionary, so the scan didn't start.")
+            return
+        # every spelling ("a / b" counts as a and b) points back to the word as written in the dictionary
+        spelling_to_term = {}
+        for e in parse_dictionary_entries(content):
+            spelling_to_term.setdefault(e.term.strip().lower(), e.term)
+            for part in re.split(r"\s+/\s+", e.term):
+                if part.strip():
+                    spelling_to_term.setdefault(part.strip().lower(), e.term)
+        # one big pattern that finds any word in ordinary text (longest spellings first, whole words only)
+        spellings = sorted((k for k in spelling_to_term if len(k) >= 3), key=len, reverse=True)
+        mention_re = re.compile(r"(?<![\w])(?:" + "|".join(map(re.escape, spellings)) + r")(?![\w])", re.IGNORECASE)
+
+        exact, mentions = {}, {}
+        status = await ctx.send("🔎 Scanning the channel history… 0 messages so far.")
+        count = 0
+        async for msg in ctx.channel.history(limit=None, oldest_first=True):
+            count += 1
+            if count % 2000 == 0:
+                await status.edit(content=f"🔎 Scanning the channel history… {count:,} messages so far.")
+            if msg.author.bot or not msg.content:
+                continue
+            when = msg.created_at.isoformat().replace("+00:00", "Z")
+            parsed = parse_message_as_entry(msg.content)
+            if parsed:
+                term = spelling_to_term.get(parsed.term.strip().lower())
+                if term and term not in exact:
+                    exact[term] = {"timestamp": when, "message_id": str(msg.id)}
+                    continue
+            for m in mention_re.finditer(msg.content):
+                term = spelling_to_term.get(m.group(0).lower())
+                if term and term not in exact and len(mentions.setdefault(term, [])) < 3 \
+                        and all(c["message_id"] != str(msg.id) for c in mentions[term]):
+                    start = max(0, m.start() - 60)
+                    mentions[term].append({"timestamp": when, "message_id": str(msg.id),
+                                           "snippet": msg.content[start:m.end() + 60].replace("\n", " ")})
+
+        all_terms = sorted(set(spelling_to_term.values()), key=str.lower)
+        review = {t: mentions[t] for t in all_terms if t not in exact and t in mentions}
+        missing = [t for t in all_terms if t not in exact and t not in mentions]
+        dates_file = {"scanned": datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+                      "channel_id": str(ctx.channel.id), "words": dict(sorted(exact.items(), key=lambda kv: kv[0].lower()))}
+        review_file = {"scanned": dates_file["scanned"], "channel_id": dates_file["channel_id"],
+                       "note": "Words without an entry-format message. Each has up to 3 of the earliest messages that mention it.",
+                       "words": review, "never_mentioned": missing}
+        ok1 = self.dict_manager.github.create_or_update_file(
+            "Word_Dates.json", json.dumps(dates_file, indent=1, ensure_ascii=False),
+            f"Scan channel history: exact dates for {len(exact)} words")
+        ok2 = self.dict_manager.github.create_or_update_file(
+            "Word_Dates_Review.json", json.dumps(review_file, indent=1, ensure_ascii=False),
+            f"Scan channel history: {len(review)} words to review [skip ci]")
+        await status.edit(content=(
+            f"{'✅' if ok1 and ok2 else '⚠️'} Scanned {count:,} messages.\n"
+            f"• Exact dates found: **{len(exact)}** of {len(all_terms)} words\n"
+            f"• Only mentioned (saved for review): **{len(review)}**\n"
+            f"• Never found: **{len(missing)}**"
+            + ("" if ok1 and ok2 else "\nSaving to GitHub failed for at least one file, check the bot log.")))
+
+    @scan_history.error
+    async def scan_history_error(self, ctx: commands.Context, error):
+        if isinstance(error, commands.MissingPermissions):
+            await ctx.send("Only server admins (Manage Server permission) can run `!scanhistory`.")
+        else:
+            logger.error(f"!scanhistory failed: {error}")
+            await ctx.send(f"❌ The scan failed: {error}")
 
     @commands.command(name='getversion')
     async def get_version(self, ctx: commands.Context):
