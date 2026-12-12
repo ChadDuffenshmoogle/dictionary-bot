@@ -510,10 +510,12 @@ async def handle_entry_message(message, edited=False):
             await bot.change_presence(activity=discord.CustomActivity(name=status_text))
             await announce_dezoog(message.channel, parsed_entry.term)
 
-            # Every 100th word gets a celebration reply (a gold card every 500th), see src/milestones.py
-            text, card = milestone_message(word_number, parsed_entry.term, parsed_entry.pos, parsed_entry.definition)
-            if text or card:
-                await message.reply(content=text, embed=card, mention_author=False)
+            # Every 100th word gets a celebration reply (a gold image every 500th), see src/milestones.py
+            text, image = milestone_message(word_number, parsed_entry.term, parsed_entry.pos, parsed_entry.definition)
+            if text:
+                await message.reply(text, mention_author=False)
+            elif image:
+                await message.reply(file=image, mention_author=False)   # the image only, no text
 
             # Remove the reaction after 4 seconds
             await asyncio.sleep(4)
