@@ -1,9 +1,10 @@
 # Milestone celebrations: when a new word makes the dictionary hit a round number.
 #
-# - Every 100th word (1,700, 1,800, ...): the bot replies to that word's message with a short text:
-#   "🎉 *word* is the 1,700th dictionary word!" plus how long the last hundred took.
-# - Every 500th word (2,000, 2,500, ...): the reply is a gold celebration IMAGE instead (no text),
-#   with the same line, the word's definition, and the same stats.
+# - Every 100th word (1,700, 1,800, ...): the bot replies to that word's message with a short text,
+#   a heading "🎉 *word* is the 1,700th Unicyclist Dictionary entry!" plus how long the last hundred took.
+# - Every 500th word (2,000, 2,500, ...): the reply is a shiny gold celebration IMAGE instead (no text):
+#   the word, "is the", a huge "2000th", "Unicyclist Dictionary entry!", and the same stats, with a
+#   little confetti. Font: Playfair Display (src/fonts, OFL license).
 #
 # "How long since the last milestone" comes from the website's stats.json (cumulative_series: the
 # dictionary's size on each day), so it's counted in whole days, Central time.
@@ -12,7 +13,7 @@
 # - src/main.py: calls milestone_message() after a new word is added.
 # - src/discord_commands.py: !testmilestone uses the same function to preview both kinds.
 
-import textwrap
+import os
 from datetime import datetime
 from io import BytesIO
 from typing import Optional, Tuple
@@ -53,80 +54,142 @@ def _day_reached(total: int):
     return None
 
 
-def _pace(total: int) -> str:
-    """'Took 41 days since 1,600 · about 2.4 words a day', or '' if that date is unknown."""
+def _pace_parts(total: int):
+    """('Took 41 days since 1,600', 'about 2.4 words a day'), or None if that date is unknown."""
     previous = total - MILESTONE_STEP
     since = _day_reached(previous) if previous > 0 else None
     if not since:
-        return ""
+        return None
     days = max(1, (datetime.now(CENTRAL).date() - since).days)
-    return f"Took {days:,} day{'s' if days != 1 else ''} since {previous:,} · about {MILESTONE_STEP / days:.1f} words a day"
+    return f"Took {days:,} day{'s' if days != 1 else ''} since {previous:,}", f"about {MILESTONE_STEP / days:.1f} words a day"
 
 
-def _font(size: int, bold: bool = False):
-    """DejaVu Sans, which comes with matplotlib (already installed for the chart commands)."""
-    from matplotlib import font_manager
+FONT_DIR = os.path.join(os.path.dirname(__file__), "fonts")
+
+
+def _font(size: int, weight: int = 400, italic: bool = False):
+    """Playfair Display (a fancy serif, OFL license, stored in src/fonts) at a size and weight (400-900)."""
     from PIL import ImageFont
-    path = font_manager.findfont(font_manager.FontProperties(family="DejaVu Sans", weight="bold" if bold else "normal"))
-    return ImageFont.truetype(path, size)
+    name = "PlayfairDisplay-Italic-wght.ttf" if italic else "PlayfairDisplay-wght.ttf"
+    f = ImageFont.truetype(os.path.join(FONT_DIR, name), size)
+    try:
+        f.set_variation_by_axes([weight])
+    except Exception:
+        pass
+    return f
 
 
-def _celebration_image(total: int, term: str, pos: str, definition: str, pace: str) -> discord.File:
-    """A 1200 x 675 gold card: the milestone number, '<word> is the 2,000th dictionary word',
-    the definition, and the pace stats. Returned ready to attach to a Discord message."""
-    from PIL import Image, ImageDraw
-    W, H, pad = 1200, 675, 70
-    img = Image.new("RGB", (W, H), (24, 20, 8))
+def _gold_gradient(w: int, h: int):
+    """A shiny vertical gold gradient: bright highlight near the top, deep gold in the middle, light again at the bottom."""
+    from PIL import Image
+    stops = [(0.0, (255, 246, 196)), (0.35, (247, 205, 70)), (0.6, (184, 134, 11)), (0.85, (240, 196, 80)), (1.0, (255, 236, 160))]
+    grad = Image.new("RGB", (1, h))
+    for y in range(h):
+        t = y / max(1, h - 1)
+        for (t0, c0), (t1, c1) in zip(stops, stops[1:]):
+            if t0 <= t <= t1:
+                k = (t - t0) / (t1 - t0)
+                grad.putpixel((0, y), tuple(int(a + (b - a) * k) for a, b in zip(c0, c1)))
+                break
+    return grad.resize((w, h))
+
+
+def _celebration_image(total: int, term: str, pace_lines: list) -> discord.File:
+    """A 1080 x 1080 shiny gold card for every 500th word:
+        <word>            (medium, italic)
+        is the            (small)
+        2000th            (huge, gold gradient)
+        Unicyclist Dictionary entry!   (medium)
+        Took N days since 1,900 / about X words a day / next stop: 2,100   (small)
+    on a dark background with a gold frame and a little confetti around the edges."""
+    import math
+    import random
+    from PIL import Image, ImageDraw, ImageFilter
+    W = H = 1080
+    # dark background, slightly lighter in the middle
+    glow = Image.radial_gradient("L").resize((W, H)).point(lambda v: 255 - v)
+    img = Image.composite(Image.new("RGB", (W, H), (48, 36, 12)), Image.new("RGB", (W, H), (12, 9, 4)), glow)
+
+    # subtle confetti, kept to the edges so it never covers the text
+    rnd = random.Random(total)
+    confetti = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    cd = ImageDraw.Draw(confetti)
+    colors = [(247, 205, 70), (255, 240, 190), (204, 0, 0), (184, 134, 11)]
+    for _ in range(90):
+        x, y = rnd.uniform(40, W - 40), rnd.uniform(40, H - 40)
+        if 170 < x < W - 170 and 120 < y < H - 120:
+            continue
+        r, a = rnd.uniform(5, 11), rnd.uniform(0, 3.14)
+        pts = [(x + r * math.cos(a + k * math.pi / 2) * (1.8 if k % 2 == 0 else 0.7),
+                y + r * math.sin(a + k * math.pi / 2) * (1.8 if k % 2 == 0 else 0.7)) for k in range(4)]
+        cd.polygon(pts, fill=colors[rnd.randrange(len(colors))] + (rnd.randint(70, 150),))
+    img = Image.alpha_composite(img.convert("RGBA"), confetti)
+
+    # double gold frame
+    frame = Image.new("L", (W, H), 0)
+    fd = ImageDraw.Draw(frame)
+    fd.rectangle([22, 22, W - 23, H - 23], outline=255, width=7)
+    fd.rectangle([40, 40, W - 41, H - 41], outline=255, width=2)
+    img.paste(_gold_gradient(W, H), (0, 0), frame)
+
     d = ImageDraw.Draw(img)
-    gold, light, soft = (241, 196, 15), (255, 248, 225), (230, 210, 150)
-    d.rectangle([18, 18, W - 18, H - 18], outline=gold, width=8)
+    # Playfair's default numbers dip below the line (old-style); ask for normal "lining" numbers when
+    # the text engine supports it, so 2000 doesn't look like "2ooo".
+    from PIL import features
+    feat = {"features": ["lnum"]} if features.check("raqm") else {}
 
-    def fit(text, size, bold, max_w):
-        f = _font(size, bold)
-        while d.textlength(text, font=f) > max_w and size > 22:
-            size -= 2
-            f = _font(size, bold)
+    def fit(text, size, weight, italic, max_w):
+        f = _font(size, weight, italic)
+        while d.textlength(text, font=f, **feat) > max_w and size > 20:
+            size -= 4
+            f = _font(size, weight, italic)
         return f
 
-    y = 60
-    title = f"{total:,} WORDS!"
-    f = fit(title, 110, True, W - 2 * pad)
-    d.text((W / 2, y), title, font=f, fill=gold, anchor="ma")
-    y += f.size + 30
+    def gold_text(text, font, cy):
+        """Draws text centered at height cy, filled with the shiny gold gradient, with a soft shadow."""
+        box = d.textbbox((W / 2, cy), text, font=font, anchor="mm", **feat)
+        mask = Image.new("L", (W, H), 0)
+        ImageDraw.Draw(mask).text((W / 2, cy), text, font=font, fill=255, anchor="mm", **feat)
+        shadow = mask.filter(ImageFilter.GaussianBlur(8)).point(lambda v: v * 0.7)
+        img.paste((0, 0, 0), (0, 6), shadow)
+        grad = _gold_gradient(W, max(1, box[3] - box[1] + 20))
+        layer = Image.new("RGB", (W, H))
+        layer.paste(grad, (0, box[1] - 10))
+        img.paste(layer, (0, 0), mask)
 
-    line = f"{term} is the {ordinal(total)} dictionary word"
-    f = fit(line, 46, True, W - 2 * pad)
-    d.text((W / 2, y), line, font=f, fill=light, anchor="ma")
-    y += f.size + 30
-
-    f = _font(32)
-    shown = (f"({pos}) " if pos else "") + definition
-    lines = textwrap.wrap(shown, width=58)[:4]
-    if len(textwrap.wrap(shown, width=58)) > 4:
-        lines[-1] = lines[-1][:55].rstrip() + "..."
-    for ln in lines:
-        d.text((W / 2, y), ln, font=f, fill=soft, anchor="ma")
-        y += f.size + 10
-
-    f = _font(30, True)
-    bottom = (pace + "  ·  " if pace else "") + f"Next stop: {total + MILESTONE_STEP:,}"
-    f = fit(bottom, 30, True, W - 2 * pad)
-    d.text((W / 2, H - 70), bottom, font=f, fill=gold, anchor="ms")
+    cream, soft = (255, 246, 220), (226, 206, 150)
+    y = 190
+    f = fit(term, 76, 600, True, W - 220)
+    d.text((W / 2, y), term, font=f, fill=cream, anchor="mm")
+    y += 82
+    d.text((W / 2, y), "is the", font=_font(38, 400, True), fill=soft, anchor="mm")
+    y += 175
+    big = f"{total}" + ({1: "st", 2: "nd", 3: "rd"}.get(total % 10, "th") if not 10 <= total % 100 <= 20 else "th")
+    gold_text(big, fit(big, 250, 900, False, W - 160), y)
+    y += 180
+    gold_text("Unicyclist Dictionary entry!", fit("Unicyclist Dictionary entry!", 64, 700, False, W - 200), y)
+    y += 120
+    for line in pace_lines:
+        d.text((W / 2, y), line, font=_font(34, 400, False), fill=soft, anchor="mm", **feat)
+        y += 48
 
     buf = BytesIO()
-    img.save(buf, format="PNG")
+    img.convert("RGB").save(buf, format="PNG")
     buf.seek(0)
     return discord.File(buf, filename=f"{total}-words.png")
 
 
-def milestone_message(total: int, term: str, pos: str, definition: str) -> Tuple[Optional[str], Optional[discord.File]]:
+def milestone_message(total: int, term: str, pace_from: Optional[int] = None) -> Tuple[Optional[str], Optional[discord.File]]:
     """What to reply with when the dictionary reaches `total` words: (text, None) for a normal
-    milestone, (None, image) for every 500th, or (None, None) if `total` isn't a milestone."""
+    milestone, (None, image) for every 500th, or (None, None) if `total` isn't a milestone.
+    pace_from: use the pace of a different (already reached) milestone; !testmilestone uses this,
+    because a pretend milestone in the future has no real pace yet."""
     if not is_milestone(total):
         return None, None
-    pace = _pace(total)
+    parts = _pace_parts(pace_from or total)
+    next_stop = f"next stop: {total + MILESTONE_STEP:,}"
     if total % BIG_MILESTONE_STEP == 0:
-        return None, _celebration_image(total, term, pos, definition, pace)
-    text = f"🎉 **{term}** is the **{ordinal(total)}** dictionary word!\n" + \
-           (pace + " · " if pace else "") + f"next stop: {total + MILESTONE_STEP:,}"
+        return None, _celebration_image(total, term, list(parts or []) + [next_stop])
+    text = f"## 🎉 *{term}* is the {ordinal(total)} Unicyclist Dictionary entry!\n" + \
+           (" · ".join(parts) + " · " if parts else "") + next_stop
     return text, None
