@@ -294,8 +294,18 @@ async def streak_nudge():
     await channel.send(build_nudge_message(streak))
 
 # The dictionary's birthday: the moment the first word, "forbonk", was coined
-# (Apr 17, 2024 at 9:09 AM CT). The bot celebrates at that time every Apr 17.
+# (Apr 17, 2024 at 9:09 AM CT). The bot celebrates at that time every Apr 17,
+# as a reply to the original forbonk message.
 DICTIONARY_BIRTHDAY = (4, 17)
+DICTIONARY_BIRTH_YEAR = 2024
+FORBONK_MESSAGE_ID = 1230158288520216637
+
+
+def ordinal(n: int) -> str:
+    """1 -> 1st, 2 -> 2nd, 3 -> 3rd, 4 -> 4th, 11 -> 11th, 22 -> 22nd ..."""
+    if 10 <= n % 100 <= 20:
+        return f"{n}th"
+    return f"{n}{ {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th') }"
 
 @tasks.loop(time=time(hour=9, minute=9, tzinfo=CENTRAL))
 async def dictionary_birthday():
@@ -311,7 +321,14 @@ async def dictionary_birthday():
         return
     state["last_birthday_year"] = now.year
     save_nudge_state(state)
-    await channel.send("Happy birthday unicyclist dictionary!!!!!!")
+    text = f"Happy {ordinal(now.year - DICTIONARY_BIRTH_YEAR)} birthday unicyclist dictionary!!!!!!"
+    try:
+        # Reply to the forbonk message. mention_author=False so it doesn't ping whoever posted it.
+        forbonk = await channel.fetch_message(FORBONK_MESSAGE_ID)
+        await forbonk.reply(text, mention_author=False)
+    except discord.HTTPException as e:
+        logger.warning(f"Couldn't reply to the forbonk message ({e}), posting normally instead")
+        await channel.send(text)
 
 @bot.event
 async def on_ready():
