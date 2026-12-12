@@ -293,6 +293,26 @@ async def streak_nudge():
     save_nudge_state(state)
     await channel.send(build_nudge_message(streak))
 
+# The dictionary's birthday: the moment the first word, "forbonk", was coined
+# (Apr 17, 2024 at 9:09 AM CT). The bot celebrates at that time every Apr 17.
+DICTIONARY_BIRTHDAY = (4, 17)
+
+@tasks.loop(time=time(hour=9, minute=9, tzinfo=CENTRAL))
+async def dictionary_birthday():
+    now = datetime.now(CENTRAL)
+    if (now.month, now.day) != DICTIONARY_BIRTHDAY:
+        return
+    state = load_nudge_state()
+    if state.get("last_birthday_year") == now.year:
+        return  # already celebrated this year (restart or double fire)
+    channel = bot.get_channel(NUDGE_CHANNEL_ID)
+    if channel is None:
+        logger.error(f"Birthday channel {NUDGE_CHANNEL_ID} not found")
+        return
+    state["last_birthday_year"] = now.year
+    save_nudge_state(state)
+    await channel.send("Happy birthday unicyclist dictionary!!!!!!")
+
 @bot.event
 async def on_ready():
     logger.info(f'Logged in as {bot.user}')
@@ -335,6 +355,9 @@ async def on_ready():
 
     if not streak_nudge.is_running():
         streak_nudge.start()
+
+    if not dictionary_birthday.is_running():
+        dictionary_birthday.start()
 
     # Find a suitable channel to send a welcome message
     welcome_sent = False
