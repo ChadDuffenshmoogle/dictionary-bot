@@ -511,7 +511,7 @@ async def handle_entry_message(message, edited=False):
             await announce_dezoog(message.channel, parsed_entry.term)
 
             # Every 100th word gets a celebration reply (a gold image every 500th), see src/milestones.py
-            text, image = milestone_message(word_number, parsed_entry.term, parsed_entry.pos, parsed_entry.definition)
+            text, image = milestone_message(word_number, parsed_entry.term)
             if text:
                 await message.reply(text, mention_author=False)
             elif image:
