@@ -1,5 +1,5 @@
 # src/main.py
-# Bot entry point: Discord client setup, on_message entry/zoog parsing, editing an entry by editing its message, auto de-zooging coined words (with a 4-second random message), status rotation, the daily streak-nudge task, the dictionary birthday, and announcing each new mini crossword.
+# Bot entry point: Discord client setup, on_message entry/zoog parsing, editing an entry by editing its message, auto de-zooging coined words (with a 4-second random message), status rotation, the daily streak-nudge task, the dictionary birthday, announcing each new mini crossword, and DMing the owner before a GitHub token expires.
 # Related files (what this file needs for certain things):
 # - src/config.py: tokens, channel IDs, nudge settings, logger.
 # - src/github_api.py: reading/writing files and commits on GitHub (streak, nudge state).
@@ -20,7 +20,7 @@ from discord.ext import tasks
 
 # Import modules from our new modular structure
 from .milestones import milestone_message
-from .config import DISCORD_TOKEN, logger, NUDGE_CHANNEL_ID, NUDGE_STATE_FILE
+from .config import DISCORD_TOKEN, logger, NUDGE_CHANNEL_ID, NUDGE_STATE_FILE, GITHUB_OWNER, GITHUB_REPO
 from .github_api import GitHubAPI
 from .dictionary_manager import DictionaryManager
 from .discord_commands import DictionaryCommands
@@ -364,6 +364,85 @@ async def crossword_announcer():
     await channel.send(random.choice(CROSSWORD_MESSAGES).format(size=size, url=CROSSWORD_URL))
 
 
+# GitHub token expiry: when a token expires, saving just stops without any error in Discord.
+# Every day at 10 AM CT the bot checks
+#   - its own token (YOUR_GITHUB_PAT): GitHub puts the expiry date in a header on every reply, and
+#   - the website's ZOOG_WRITE_TOKEN (a GitHub Actions secret the bot can't read): the site build
+#     saves its expiry to token_status.json on the website.
+# It DMs the owner once when 7 days are left, once at 1 day left, and once if a token already stopped working.
+OWNER_USER_ID = 915447291949752361
+TOKEN_STATUS_URL = "https://chadduffenshmoogle.github.io/dictionary-versions/token_status.json"
+TOKEN_WARN_DAYS = (7, 1)
+_token_warned_memory = {}   # fallback if the state file can't be saved (e.g. the bot's own token is dead)
+
+
+def _days_left(expires: str):
+    """'2027-01-15 06:00:00 UTC' -> whole days from now until then (negative if already past)."""
+    when = datetime.strptime(expires.replace(" UTC", ""), "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+    return (when - datetime.now(timezone.utc)).total_seconds() / 86400
+
+
+def _check_tokens():
+    """Returns {token name: expiry text or "invalid"} for the tokens that could be checked."""
+    import requests
+    found = {}
+    try:
+        resp = requests.get(f"https://api.github.com/repos/{GITHUB_OWNER}/{GITHUB_REPO}",
+                            headers=github_api.headers, timeout=30)
+        if resp.status_code == 401:
+            found["the bot's YOUR_GITHUB_PAT (Fly.io secret)"] = "invalid"
+        elif resp.headers.get("github-authentication-token-expiration"):
+            found["the bot's YOUR_GITHUB_PAT (Fly.io secret)"] = resp.headers["github-authentication-token-expiration"]
+    except Exception as e:
+        logger.warning(f"Token check: couldn't reach GitHub: {e}")
+    try:
+        site = requests.get(TOKEN_STATUS_URL, timeout=30).json()
+        for name, expires in (site.get("tokens") or {}).items():
+            if expires:
+                found[f"the website's {name} (GitHub Actions secret)"] = expires
+    except Exception as e:
+        logger.warning(f"Token check: couldn't read {TOKEN_STATUS_URL}: {e}")
+    return found
+
+
+@tasks.loop(time=time(hour=10, minute=0, tzinfo=CENTRAL))
+async def token_expiry_check():
+    tokens = await asyncio.to_thread(_check_tokens)
+    if not tokens:
+        return
+    state = load_nudge_state()
+    warned = state.get("token_warnings", {})
+    to_send = []
+    for name, expires in tokens.items():
+        if expires == "invalid":
+            level, text = "dead", f"⚠️ GitHub is rejecting {name}. It has expired or was revoked, so saving is broken until you make a new one and replace it."
+        else:
+            days = _days_left(expires)
+            if days <= 0:
+                level, text = "dead", f"⚠️ {name} expired on {expires}. Saving is broken until you make a new one and replace it."
+            else:
+                limits = [d for d in TOKEN_WARN_DAYS if days <= d]
+                if not limits:
+                    continue
+                level = f"{min(limits)}d"
+                text = f"⏳ {name} expires in {max(1, round(days))} day{'s' if round(days) != 1 else ''} ({expires}). Make a new one and replace it before then."
+        key = f"{name}|{expires}"
+        if warned.get(key) == level or _token_warned_memory.get(key) == level:
+            continue
+        warned[key] = level
+        _token_warned_memory[key] = level
+        to_send.append(text)
+    if not to_send:
+        return
+    state["token_warnings"] = warned
+    save_nudge_state(state)
+    try:
+        owner = await bot.fetch_user(OWNER_USER_ID)
+        await owner.send("\n".join(to_send))
+    except discord.HTTPException as e:
+        logger.error(f"Couldn't DM the owner about token expiry: {e}")
+
+
 @bot.event
 async def on_ready():
     logger.info(f'Logged in as {bot.user}')
@@ -412,6 +491,9 @@ async def on_ready():
 
     if not crossword_announcer.is_running():
         crossword_announcer.start()
+
+    if not token_expiry_check.is_running():
+        token_expiry_check.start()
 
     # Find a suitable channel to send a welcome message
     welcome_sent = False
