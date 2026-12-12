@@ -197,8 +197,8 @@ class DictionaryCommands(commands.Cog):
     @commands.command(name='testmilestone')
     @commands.has_permissions(manage_guild=True)
     async def test_milestone(self, ctx: commands.Context):
-        """Admins only. Previews both milestone celebrations with a random word: the plain stats reply
-        for every 100th word, and the gold card for every 500th. Nothing is saved."""
+        """Admins only. Previews both milestone celebrations with a random word: the text reply for
+        every 100th word, and the gold image for every 500th. Nothing is saved."""
         import random
         from .milestones import milestone_message, BIG_MILESTONE_STEP, MILESTONE_STEP
         entries = self.dict_manager.get_all_entries(self.dict_manager.find_latest_version())
@@ -212,9 +212,10 @@ class DictionaryCommands(commands.Cog):
             normal += MILESTONE_STEP
         big = (total // BIG_MILESTONE_STEP + 1) * BIG_MILESTONE_STEP
         text, _ = milestone_message(normal, sample.term, sample.pos, sample.definition)
-        await ctx.reply(f"**Test: every 100th word** (as if '{sample.term}' were word {normal:,})\n{text}", mention_author=False)
-        _, card = milestone_message(big, sample.term, sample.pos, sample.definition)
-        await ctx.reply(f"**Test: every 500th word** (as if '{sample.term}' were word {big:,})", embed=card, mention_author=False)
+        await ctx.reply(f"**Test previews** (as if '{sample.term}' were word {normal:,}, then word {big:,}):", mention_author=False)
+        await ctx.send(text)
+        _, image = milestone_message(big, sample.term, sample.pos, sample.definition)
+        await ctx.send(file=image)
 
     @test_milestone.error
     async def test_milestone_error(self, ctx: commands.Context, error):
