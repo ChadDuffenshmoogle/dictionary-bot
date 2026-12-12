@@ -133,10 +133,7 @@ def _celebration_image(total: int, term: str, pace_lines: list) -> discord.File:
     img.paste(_gold_gradient(W, H), (0, 0), frame)
 
     d = ImageDraw.Draw(img)
-    # Playfair's default numbers dip below the line (old-style); ask for normal "lining" numbers when
-    # the text engine supports it, so 2000 doesn't look like "2ooo".
-    from PIL import features
-    feat = {"features": ["lnum"]} if features.check("raqm") else {}
+    feat = {}  # the font files in src/fonts were edited so digits are normal "lining" numbers (2000, not "2ooo")
 
     def fit(text, size, weight, italic, max_w):
         f = _font(size, weight, italic)
@@ -158,20 +155,63 @@ def _celebration_image(total: int, term: str, pace_lines: list) -> discord.File:
         img.paste(layer, (0, 0), mask)
 
     cream, soft = (255, 246, 220), (226, 206, 150)
-    y = 190
-    f = fit(term, 76, 600, True, W - 220)
-    d.text((W / 2, y), term, font=f, fill=cream, anchor="mm")
-    y += 82
-    d.text((W / 2, y), "is the", font=_font(38, 400, True), fill=soft, anchor="mm")
-    y += 175
+
+    # The word: one line if it fits at a good size, otherwise split over two (or three) balanced lines,
+    # shrinking only as much as needed. Short words get bigger text.
+    max_w = W - 240
+    size = 96 if len(term) <= 8 else 80
+    def split(n):
+        words = term.split()
+        if n == 1 or len(words) < n:
+            return [term] if n == 1 else None
+        best = None
+        import itertools
+        for cuts in itertools.combinations(range(1, len(words)), n - 1):
+            parts = [" ".join(words[a:b]) for a, b in zip((0,) + cuts, cuts + (len(words),))]
+            widest = max(len(x) for x in parts)
+            if best is None or widest < best[0]:
+                best = (widest, parts)
+        return best[1]
+    word_lines, word_font = [term], _font(size, 600, True)
+    for lines_n in (1, 2, 3):
+        lines = split(lines_n)
+        if not lines:
+            continue
+        f = _font(size, 600, True)
+        if max(d.textlength(x, font=f) for x in lines) <= max_w:
+            word_lines, word_font = lines, f
+            break
+    else:
+        word_lines = split(2) or [term]
+        word_font = fit(max(word_lines, key=len), size, 600, True, max_w)
+    word_h = word_font.size * 1.18
+
     big = f"{total}" + ({1: "st", 2: "nd", 3: "rd"}.get(total % 10, "th") if not 10 <= total % 100 <= 20 else "th")
-    gold_text(big, fit(big, 250, 900, False, W - 160), y)
-    y += 180
-    gold_text("Unicyclist Dictionary entry!", fit("Unicyclist Dictionary entry!", 64, 700, False, W - 200), y)
-    y += 120
-    for line in pace_lines:
-        d.text((W / 2, y), line, font=_font(34, 400, False), fill=soft, anchor="mm", **feat)
-        y += 48
+    big_font = fit(big, 250, 900, False, W - 160)
+    entry_font = fit("Unicyclist Dictionary entry!", 64, 700, False, W - 200)
+
+    # stack every piece (height of its row, then gap after it) and center the whole stack vertically
+    gap_word = 14
+    rows = [("word", word_h * len(word_lines), gap_word), ("isthe", 44, 20), ("big", 230, 10),
+            ("entry", 80, 46)] + [("pace", 48, 0)] * len(pace_lines)
+    total_h = sum(h + g for _, h, g in rows)
+    y = round((H - total_h) / 2)
+    pace_i = 0
+    for kind, h, g in rows:
+        cy = round(y + h / 2)
+        if kind == "word":
+            for i, line in enumerate(word_lines):
+                d.text((W / 2, y + word_h * (i + 0.5)), line, font=word_font, fill=cream, anchor="mm")
+        elif kind == "isthe":
+            d.text((W / 2, cy), "is the", font=_font(38, 400, True), fill=soft, anchor="mm")
+        elif kind == "big":
+            gold_text(big, big_font, cy)
+        elif kind == "entry":
+            gold_text("Unicyclist Dictionary entry!", entry_font, cy)
+        else:
+            d.text((W / 2, cy), pace_lines[pace_i], font=_font(34, 400, False), fill=soft, anchor="mm")
+            pace_i += 1
+        y += h + g
 
     buf = BytesIO()
     img.convert("RGB").save(buf, format="PNG")
