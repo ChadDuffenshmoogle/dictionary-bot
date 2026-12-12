@@ -26,7 +26,7 @@ from .config import logger
 
 MILESTONE_STEP = 100
 BIG_MILESTONE_STEP = 500
-STATS_URL = "https://chadduffenshmoogle.github.io/dictionary-versions/stats.json"
+STATS_URL = "https://cyclexicon.is-cool.dev/stats.json"
 CENTRAL = pytz.timezone("America/Chicago")
 
 
