@@ -333,19 +333,18 @@ async def dictionary_birthday():
 
 # New mini crossword: the website (dictionary-versions repo, GitHub Actions) tries to build one every
 # night just after midnight CT and saves it to site/crosswords.json. Most nights nothing fits, so
-# the bot checks that file every 30 minutes and posts once when a puzzle for TODAY (CT) appears.
+# the bot checks that file once a day at 6 AM CT and posts only if there's a puzzle for today.
 CROSSWORD_CHANNEL_ID = 1064594506386772048
 CROSSWORD_URL = "https://cyclexicon.is-cool.dev/crossword.html"
 CROSSWORD_ARCHIVE_FILE = "site/crosswords.json"
 CROSSWORD_MESSAGES = [
-    "🧩 A NEW MINI CROSSWORD JUST DROPPED!!! It's a {size}, made entirely of our own words. Go go go: {url}",
-    "🚨 CROSSWORD ALERT 🚨 The words actually fit together today!! Fresh {size} puzzle waiting for you: {url}",
-    "✏️ IT HAPPENED!!! Today's {size} Unicyclist mini crossword is live! Who's solving it first?? {url}",
-    "🎉 We have a crossword!!! A brand new {size} grid of pure Unicyclist vocabulary: {url}",
+    "🧩 There's a new mini crossword today! It's a {size}: {url}",
+    "🧩 Today's mini crossword is up ({size}). Give it a try: {url}",
+    "🧩 The words fit together today, so there's a {size} mini crossword: {url}",
 ]
 
 
-@tasks.loop(minutes=30)
+@tasks.loop(time=time(hour=6, minute=0, tzinfo=CENTRAL))
 async def crossword_announcer():
     today = datetime.now(CENTRAL).strftime("%Y-%m-%d")
     archive = github_api.get_json_file(CROSSWORD_ARCHIVE_FILE, {"puzzles": []})
