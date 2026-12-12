@@ -19,6 +19,7 @@ import json
 from discord.ext import tasks
 
 # Import modules from our new modular structure
+from .milestones import milestone_message
 from .config import DISCORD_TOKEN, logger, NUDGE_CHANNEL_ID, NUDGE_STATE_FILE
 from .github_api import GitHubAPI
 from .dictionary_manager import DictionaryManager
@@ -508,6 +509,11 @@ async def handle_entry_message(message, edited=False):
             status_text = f"🔤 #{word_number}: {truncated_term}"
             await bot.change_presence(activity=discord.CustomActivity(name=status_text))
             await announce_dezoog(message.channel, parsed_entry.term)
+
+            # Every 100th word gets a celebration reply (a gold card every 500th), see src/milestones.py
+            text, card = milestone_message(word_number, parsed_entry.term, parsed_entry.pos, parsed_entry.definition)
+            if text or card:
+                await message.reply(content=text, embed=card, mention_author=False)
 
             # Remove the reaction after 4 seconds
             await asyncio.sleep(4)
