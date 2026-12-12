@@ -194,6 +194,36 @@ class DictionaryCommands(commands.Cog):
             logger.error(f"!findmissing failed: {error}")
             await ctx.send(f"❌ The search failed: {error}")
 
+    @commands.command(name='testmilestone')
+    @commands.has_permissions(manage_guild=True)
+    async def test_milestone(self, ctx: commands.Context):
+        """Admins only. Previews both milestone celebrations with a random word: the plain stats reply
+        for every 100th word, and the gold card for every 500th. Nothing is saved."""
+        import random
+        from .milestones import milestone_message, BIG_MILESTONE_STEP, MILESTONE_STEP
+        entries = self.dict_manager.get_all_entries(self.dict_manager.find_latest_version())
+        if not entries:
+            await ctx.send("❌ Couldn't read the dictionary.")
+            return
+        sample = random.choice(entries)
+        total = len(entries)
+        normal = (total // MILESTONE_STEP + 1) * MILESTONE_STEP
+        if normal % BIG_MILESTONE_STEP == 0:
+            normal += MILESTONE_STEP
+        big = (total // BIG_MILESTONE_STEP + 1) * BIG_MILESTONE_STEP
+        text, _ = milestone_message(normal, sample.term, sample.pos, sample.definition)
+        await ctx.reply(f"**Test: every 100th word** (as if '{sample.term}' were word {normal:,})\n{text}", mention_author=False)
+        _, card = milestone_message(big, sample.term, sample.pos, sample.definition)
+        await ctx.reply(f"**Test: every 500th word** (as if '{sample.term}' were word {big:,})", embed=card, mention_author=False)
+
+    @test_milestone.error
+    async def test_milestone_error(self, ctx: commands.Context, error):
+        if isinstance(error, commands.MissingPermissions):
+            await ctx.send("Only server admins (Manage Server permission) can run `!testmilestone`.")
+        else:
+            logger.error(f"!testmilestone failed: {error}")
+            await ctx.send(f"❌ The test failed: {error}")
+
     @commands.command(name='getversion')
     async def get_version(self, ctx: commands.Context):
         """Sends the current dictionary file to the channel."""
