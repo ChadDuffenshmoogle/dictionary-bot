@@ -265,7 +265,7 @@ class DictionaryCommands(commands.Cog):
 **Latest Version:** {latest}
 **Dictionary Entries:** {entry_count:,}
 **File Size:** {size_kb} KB
-**For more stats, see the website:** https://chadduffenshmoogle.github.io/dictionary-versions/"""
+**For more stats, see the website:** https://cyclexicon.is-cool.dev/"""
 
         await ctx.send(stats_msg)
 
@@ -474,7 +474,7 @@ class DictionaryCommands(commands.Cog):
     async def send_help_message(self, ctx: commands.Context):
         """Sends the help message for the bot."""
         help_msg = """📖 **Dictionary Bot Commands:**
-Statistics and data viz: https://chadduffenshmoogle.github.io/dictionary-versions/
+Statistics and data viz: https://cyclexicon.is-cool.dev/
 
 `!getversion` - Download the current dictionary file
 `!stats` - Show dictionary statistics
