@@ -371,7 +371,7 @@ async def crossword_announcer():
 #     saves its expiry to token_status.json on the website.
 # It DMs the owner once when 7 days are left, once at 1 day left, and once if a token already stopped working.
 OWNER_USER_ID = 915447291949752361
-TOKEN_STATUS_URL = "https://chadduffenshmoogle.github.io/dictionary-versions/token_status.json"
+TOKEN_STATUS_URL = "https://cyclexicon.is-cool.dev/token_status.json"
 TOKEN_WARN_DAYS = (7, 1)
 _token_warned_memory = {}   # fallback if the state file can't be saved (e.g. the bot's own token is dead)
 
