@@ -211,10 +211,12 @@ class DictionaryCommands(commands.Cog):
         if normal % BIG_MILESTONE_STEP == 0:
             normal += MILESTONE_STEP
         big = (total // BIG_MILESTONE_STEP + 1) * BIG_MILESTONE_STEP
-        text, _ = milestone_message(normal, sample.term, sample.pos, sample.definition)
-        await ctx.reply(f"**Test previews** (as if '{sample.term}' were word {normal:,}, then word {big:,}):", mention_author=False)
+        last_real = total // MILESTONE_STEP * MILESTONE_STEP   # pretend milestones use the pace of the last real one
+        text, _ = milestone_message(normal, sample.term, pace_from=last_real)
+        await ctx.reply(f"**Test previews** (as if '{sample.term}' were word {normal:,}, then word {big:,}; "
+                        f"the stats are from the real {last_real:,} milestone):", mention_author=False)
         await ctx.send(text)
-        _, image = milestone_message(big, sample.term, sample.pos, sample.definition)
+        _, image = milestone_message(big, sample.term, pace_from=last_real)
         await ctx.send(file=image)
 
     @test_milestone.error
