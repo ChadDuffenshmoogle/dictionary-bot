@@ -1,5 +1,5 @@
 # src/main.py
-# Bot entry point: Discord client setup, on_message entry/zoog parsing, editing an entry by editing its message, auto de-zooging coined words (with a 4-second random message), status rotation, and the daily streak-nudge task.
+# Bot entry point: Discord client setup, on_message entry/zoog parsing, editing an entry by editing its message, auto de-zooging coined words (with a 4-second random message), status rotation, the daily streak-nudge task, the dictionary birthday, and announcing each new mini crossword.
 # Related files (what this file needs for certain things):
 # - src/config.py: tokens, channel IDs, nudge settings, logger.
 # - src/github_api.py: reading/writing files and commits on GitHub (streak, nudge state).
@@ -331,6 +331,40 @@ async def dictionary_birthday():
         logger.warning(f"Couldn't reply to the forbonk message ({e}), posting normally instead")
         await channel.send(text)
 
+# New mini crossword: the website (dictionary-versions repo, GitHub Actions) tries to build one every
+# night just after midnight CT and saves it to site/crosswords.json. Most nights nothing fits, so
+# the bot checks that file every 30 minutes and posts once when a puzzle for TODAY (CT) appears.
+CROSSWORD_CHANNEL_ID = 1064594506386772048
+CROSSWORD_URL = "https://cyclexicon.is-cool.dev/crossword.html"
+CROSSWORD_ARCHIVE_FILE = "site/crosswords.json"
+CROSSWORD_MESSAGES = [
+    "🧩 A NEW MINI CROSSWORD JUST DROPPED!!! It's a {size}, made entirely of our own words. Go go go: {url}",
+    "🚨 CROSSWORD ALERT 🚨 The words actually fit together today!! Fresh {size} puzzle waiting for you: {url}",
+    "✏️ IT HAPPENED!!! Today's {size} Unicyclist mini crossword is live! Who's solving it first?? {url}",
+    "🎉 We have a crossword!!! A brand new {size} grid of pure Unicyclist vocabulary: {url}",
+]
+
+
+@tasks.loop(minutes=30)
+async def crossword_announcer():
+    today = datetime.now(CENTRAL).strftime("%Y-%m-%d")
+    archive = github_api.get_json_file(CROSSWORD_ARCHIVE_FILE, {"puzzles": []})
+    puzzle = next((p for p in archive.get("puzzles", []) if p.get("id") == today), None)
+    if not puzzle:
+        return
+    state = load_nudge_state()
+    if state.get("last_crossword_announced") == today:
+        return  # already posted today's puzzle
+    channel = bot.get_channel(CROSSWORD_CHANNEL_ID)
+    if channel is None:
+        logger.error(f"Crossword channel {CROSSWORD_CHANNEL_ID} not found")
+        return
+    state["last_crossword_announced"] = today
+    save_nudge_state(state)   # saved before sending so a restart can't post it twice
+    size = f"{puzzle.get('rows')}×{puzzle.get('cols')}"
+    await channel.send(random.choice(CROSSWORD_MESSAGES).format(size=size, url=CROSSWORD_URL))
+
+
 @bot.event
 async def on_ready():
     logger.info(f'Logged in as {bot.user}')
@@ -376,6 +410,9 @@ async def on_ready():
 
     if not dictionary_birthday.is_running():
         dictionary_birthday.start()
+
+    if not crossword_announcer.is_running():
+        crossword_announcer.start()
 
     # Find a suitable channel to send a welcome message
     welcome_sent = False
