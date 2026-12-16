@@ -9,7 +9,7 @@ import pytz
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 from discord.ext import commands
-from .dictionary_parser import count_dictionary_entries, parse_dictionary_entries, parse_message_as_entry
+from .dictionary_parser import count_dictionary_entries, parse_dictionary_entries, parse_message_as_entry, PRON_IN_TERM
 from wordcloud import WordCloud
 import matplotlib
 matplotlib.use('Agg')  # Set backend before importing pyplot
@@ -412,7 +412,7 @@ class DictionaryCommands(commands.Cog):
         if '(' in line:
             term_part = line.split('(')[0].strip()
             # Remove phonetics like /phonetic/
-            term_part = re.sub(r'/[^/]+/', '', term_part)
+            term_part = re.sub(PRON_IN_TERM, '', term_part)
             return term_part.strip()
         
         return ""
