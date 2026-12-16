@@ -122,17 +122,10 @@ class DictionaryEntry:
         return format_entry(self.term, self.sections, self.etymology, self.pronunciation)
 
 
-# A pronunciation written in the word part, like "word /wɜrd/": the slashes hug the text
-# (no space just inside them) and the first slash starts a new word. That way alternate spellings,
-# which are separated by " / " WITH spaces ("nandorand / nororor / xnororxor"), and slashes inside
-# a word ("and/or") are never mistaken for a pronunciation.
-PRON_IN_TERM = r'(?:(?<=\s)|^)/[^/\s](?:[^/]*[^/\s])?/'
-
-
 def _clean_term(raw_term: str) -> str:
-    term = re.sub(PRON_IN_TERM, '', raw_term)
-    term = re.sub(r'\(pronounced:\s*[^)]+\)', '', term, flags=re.IGNORECASE)
-    term = re.sub(r'\[[^\]]+\]', '', term)
+    # Pronunciations only come from a "Pron:" line, never from the word itself, so slashes in
+    # the word ("nandorand / nororor / xnororxor", "and/or") are always kept as they are.
+    term = re.sub(r'\[[^\]]+\]', '', raw_term)
     return re.sub(r'\s+', ' ', term).strip()   # no double spaces left where something was removed
 
 
@@ -201,12 +194,12 @@ def count_dictionary_entries(content: str) -> int:
 # ---------------------------------------------------------------------------
 # Discord message syntax
 #
-#   word /ipa/ (n.) - first meaning          <- first line (pronunciation optional)
+#   word (n.) - first meaning                <- first line
 #   + another meaning of the same part of speech      (or "2. another meaning")
 #   Ex: an example sentence for the meaning just above it (use several Ex: lines for several examples)
 #   (v.) - a meaning as a different part of speech    (starts a new section)
 #   Etymology: where the word came from (Etymol:, Etym:, Ety: work too)
-#   Pron: /ipa/
+#   Pron: /ipa/   (the ONLY way to give a pronunciation)
 #
 # Plain "word (pos) - definition" still works exactly as before.
 # ---------------------------------------------------------------------------
@@ -239,12 +232,6 @@ def parse_message_as_entry(content: str) -> Optional[DictionaryEntry]:
             if not m:
                 continue
             raw_term, pos, definition = m.groups()
-            phon = re.search(PRON_IN_TERM, raw_term)
-            if phon:
-                pronunciation = pronunciation or phon.group(0)
-            pm = re.search(r'\(pronounced:\s*([^)]+)\)', raw_term, re.IGNORECASE)
-            if pm and not pronunciation:
-                pronunciation = f"/{pm.group(1)}/"
             term = _clean_term(raw_term)
             cur = {"pos": pos.strip(), "defs": []}
             sense = {"text": definition.strip(), "examples": []}
