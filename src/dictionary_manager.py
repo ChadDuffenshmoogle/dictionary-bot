@@ -14,7 +14,7 @@ import pytz
 from datetime import datetime
 from typing import Optional, List
 from .github_api import GitHubAPI
-from .dictionary_parser import DictionaryEntry, parse_dictionary_entries, sort_key_ignore_punct, format_entry
+from .dictionary_parser import DictionaryEntry, parse_dictionary_entries, sort_key_ignore_punct, format_entry, PRON_IN_TERM
 from .config import BASE_VERSION, FILE_PREFIX, FILE_EXTENSION, logger, ENTRY_PATTERN
 
 # Remembers which Discord message added which word (message id -> word), so editing the message can update the word.
@@ -329,7 +329,8 @@ class DictionaryManager:
 
         header_part, body_part = latest_content.split("-----DICTIONARY PROPER-----", 1)
         lines = body_part.split('\n')
-        old_unit = next((u for u in self._parse_units(lines) if u[3].strip().lower() == old_term.strip().lower()), None)
+        same = lambda a, b: ' '.join(a.split()).lower() == ' '.join(b.split()).lower()   # extra spaces don't matter
+        old_unit = next((u for u in self._parse_units(lines) if same(u[3], old_term)), None)
         if not old_unit:
             logger.warning(f"Entry '{old_term}' not found in {latest}, nothing edited.")
             return False
@@ -527,7 +528,7 @@ class DictionaryManager:
         if match:
             raw_term = match.group(1)
             # Remove pronunciation markers to get clean term
-            term = re.sub(r'/[^/]+/', '', raw_term)  # Remove /phonetic/
+            term = re.sub(PRON_IN_TERM, '', raw_term)  # Remove /phonetic/
             term = re.sub(r'\(pronounced:\s*[^)]+\)', '', term, flags=re.IGNORECASE)
             term = re.sub(r'\[[^\]]+\]', '', term)
             return term.strip()
@@ -543,7 +544,7 @@ class DictionaryManager:
                     last_paren = paren_matches[-1]
                     term_part = left_part[:last_paren.start()].strip()
                     # Clean pronunciation markers
-                    term = re.sub(r'/[^/]+/', '', term_part)
+                    term = re.sub(PRON_IN_TERM, '', term_part)
                     term = re.sub(r'\(pronounced:\s*[^)]+\)', '', term, flags=re.IGNORECASE)
                     term = re.sub(r'\[[^\]]+\]', '', term)
                     return term.strip()
@@ -553,7 +554,7 @@ class DictionaryManager:
         if simple_match:
             term = simple_match.group(1).strip()
             # Clean pronunciation markers
-            term = re.sub(r'/[^/]+/', '', term)
+            term = re.sub(PRON_IN_TERM, '', term)
             term = re.sub(r'\(pronounced:\s*[^)]+\)', '', term, flags=re.IGNORECASE)
             term = re.sub(r'\[[^\]]+\]', '', term)
             return term.strip()
