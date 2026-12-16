@@ -122,11 +122,18 @@ class DictionaryEntry:
         return format_entry(self.term, self.sections, self.etymology, self.pronunciation)
 
 
+# A pronunciation written in the word part, like "word /wɜrd/": the slashes hug the text
+# (no space just inside them) and the first slash starts a new word. That way alternate spellings,
+# which are separated by " / " WITH spaces ("nandorand / nororor / xnororxor"), and slashes inside
+# a word ("and/or") are never mistaken for a pronunciation.
+PRON_IN_TERM = r'(?:(?<=\s)|^)/[^/\s](?:[^/]*[^/\s])?/'
+
+
 def _clean_term(raw_term: str) -> str:
-    term = re.sub(r'/[^/]+/', '', raw_term)
+    term = re.sub(PRON_IN_TERM, '', raw_term)
     term = re.sub(r'\(pronounced:\s*[^)]+\)', '', term, flags=re.IGNORECASE)
     term = re.sub(r'\[[^\]]+\]', '', term)
-    return term.strip()
+    return re.sub(r'\s+', ' ', term).strip()   # no double spaces left where something was removed
 
 
 def extract_term_from_line(line: str) -> Optional[str]:
@@ -232,7 +239,7 @@ def parse_message_as_entry(content: str) -> Optional[DictionaryEntry]:
             if not m:
                 continue
             raw_term, pos, definition = m.groups()
-            phon = re.search(r'/[^/]+/', raw_term)
+            phon = re.search(PRON_IN_TERM, raw_term)
             if phon:
                 pronunciation = pronunciation or phon.group(0)
             pm = re.search(r'\(pronounced:\s*([^)]+)\)', raw_term, re.IGNORECASE)
