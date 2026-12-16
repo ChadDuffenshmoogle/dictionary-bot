@@ -530,8 +530,6 @@ ENTRY_INDICATORS = [
     r'Ety(?:m(?:ol(?:ogy)?)?)?(?:\.\s*:?|\s*:)',  # Etymology section (Etymology:, Etymol:, Etym:, Ety:)
     r'Pr(on(unciation)?)?:\s*',  # Pronunciation line (Pronunciation:, Pron:, Pr:)
     r'Ex:\s*',  # Examples
-    r'(?:(?<=\s)|^)/[^/\s](?:[^/]*[^/\s])?/',  # Phonetic notation like /wɜrd/ (not " / " between spellings)
-    r'\(pronounced:'  # Pronunciation notes
 ]
 
 def looks_like_entry(text):
