@@ -14,7 +14,7 @@ import pytz
 from datetime import datetime
 from typing import Optional, List
 from .github_api import GitHubAPI
-from .dictionary_parser import DictionaryEntry, parse_dictionary_entries, sort_key_ignore_punct, format_entry, PRON_IN_TERM
+from .dictionary_parser import DictionaryEntry, parse_dictionary_entries, sort_key_ignore_punct, format_entry, _clean_term
 from .config import BASE_VERSION, FILE_PREFIX, FILE_EXTENSION, logger, ENTRY_PATTERN
 
 # Remembers which Discord message added which word (message id -> word), so editing the message can update the word.
@@ -528,10 +528,7 @@ class DictionaryManager:
         if match:
             raw_term = match.group(1)
             # Remove pronunciation markers to get clean term
-            term = re.sub(PRON_IN_TERM, '', raw_term)  # Remove /phonetic/
-            term = re.sub(r'\(pronounced:\s*[^)]+\)', '', term, flags=re.IGNORECASE)
-            term = re.sub(r'\[[^\]]+\]', '', term)
-            return term.strip()
+            return _clean_term(raw_term)
         
         # Try flexible pattern for entries that might not match exactly
         if '(' in line and ')' in line and ' - ' in line:
@@ -544,19 +541,13 @@ class DictionaryManager:
                     last_paren = paren_matches[-1]
                     term_part = left_part[:last_paren.start()].strip()
                     # Clean pronunciation markers
-                    term = re.sub(PRON_IN_TERM, '', term_part)
-                    term = re.sub(r'\(pronounced:\s*[^)]+\)', '', term, flags=re.IGNORECASE)
-                    term = re.sub(r'\[[^\]]+\]', '', term)
-                    return term.strip()
+                    return _clean_term(term_part)
         
         # Try simpler pattern matching
         simple_match = re.match(r'^([^(]+?)\s*\([^)]+\)\s*-', line)
         if simple_match:
             term = simple_match.group(1).strip()
             # Clean pronunciation markers
-            term = re.sub(PRON_IN_TERM, '', term)
-            term = re.sub(r'\(pronounced:\s*[^)]+\)', '', term, flags=re.IGNORECASE)
-            term = re.sub(r'\[[^\]]+\]', '', term)
-            return term.strip()
+            return _clean_term(term)
         
         return None
