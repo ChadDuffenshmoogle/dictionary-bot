@@ -286,7 +286,10 @@ class DictionaryManager:
 
     def add_to_former_zoogs(self, term: str) -> bool:
         """Adds a just-de-zooged word to the "Former Zoogs" category on the website (site/categories.json).
-        A failure here is only logged: the word is already coined and de-zooged either way."""
+        A failure here is only logged: the word is already coined and de-zooged either way.
+        Sets self.former_zoog_count to the category's new size when the word was newly added (else None),
+        so main.py can celebrate every 50th former zoog."""
+        self.former_zoog_count = None
         cats = self.github.get_json_file("site/categories.json", {}) or {}
         cat_list = cats.get("categories")
         if not isinstance(cat_list, list):
@@ -303,7 +306,9 @@ class DictionaryManager:
         ok = self.github.create_or_update_file(
             "site/categories.json", json.dumps(cats, indent=2, ensure_ascii=False) + "\n",
             f"Edit categories: add '{term[:60]}' to Former Zoogs")
-        if not ok:
+        if ok:
+            self.former_zoog_count = len(cat["words"])
+        else:
             logger.warning(f"Couldn't add '{term}' to Former Zoogs")
         return ok
 
