@@ -1,5 +1,5 @@
 # src/main.py
-# Bot entry point: Discord client setup, on_message entry/zoog parsing, editing an entry by editing its message, auto de-zooging coined words (with a 4-second random message), status rotation, the daily streak-nudge task (each nudge ends with "How about <random zoog>?", no repeats within 10, one spelling of "a / b" lines), a "💭 Pondering <zoog>" idle status, the dictionary birthday, announcing each new mini crossword (ending with "Do you think <random crossword-eligible word> will be in it?"), and DMing the owner before a GitHub token expires.
+# Bot entry point: Discord client setup, on_message entry/zoog parsing, editing an entry by editing its message, auto de-zooging coined words (with a 4-second random message; 25% of the time a "thank you for using my suggestion" line if it was the latest nudge's suggested zoog), status rotation, the daily streak-nudge task (each nudge ends with "How about <random zoog>?", no repeats within 10, one spelling of "a / b" lines), a "💭 Pondering <zoog>" idle status, the dictionary birthday, announcing each new mini crossword (ending with "Do you think <random crossword-eligible word> will be in it?"), and DMing the owner before a GitHub token expires.
 # Related files (what this file needs for certain things):
 # - src/config.py: tokens, channel IDs, nudge settings, logger.
 # - src/github_api.py: reading/writing files and commits on GitHub (streak, nudge state).
@@ -129,12 +129,29 @@ DEZOOG_MESSAGES = {
 }
 DEZOOG_CATEGORY_WEIGHTS = {'common': 79, 'infrequent': 20, 'rare': 1}
 
+# Sent 25% of the time (instead of a normal de-zoog line) when the de-zooged word is the one the
+# latest streak/dry-spell nudge suggested with "How about ___?".
+SUGGESTION_THANKS = "Thank you for using my suggestion. 😭 I feel so validated!"
+SUGGESTION_THANKS_CHANCE = 0.25
+
+
+def was_last_nudge_suggestion(term: str) -> bool:
+    """True if `term` is (one spelling of) the zoog the latest nudge suggested."""
+    recent = load_nudge_state().get("recent_zoogs") or []
+    if not recent:
+        return False
+    spellings = [re.sub(r"\s*\([^)]*\.\)\s*$", "", s).strip().lower() for s in recent[-1].split(" / ")]
+    return term.strip().lower() in spellings
+
 
 async def announce_dezoog(channel, term: str):
     """Removes a just-coined word from the Zoogliography if it's there, and says so for 4 seconds."""
     result = dict_manager.dezoog_coined_word(term)
     shown = term if len(term) <= 50 else term[:47] + '...'
     if result:
+        if random.random() < SUGGESTION_THANKS_CHANCE and was_last_nudge_suggestion(term):
+            await channel.send(SUGGESTION_THANKS, delete_after=4)
+            return
         category = random.choices(list(DEZOOG_CATEGORY_WEIGHTS), weights=list(DEZOOG_CATEGORY_WEIGHTS.values()), k=1)[0]
         await channel.send(random.choice(DEZOOG_MESSAGES[category]).format(word=shown), delete_after=4)
     elif result is None:
