@@ -1,5 +1,5 @@
 # src/main.py
-# Bot entry point: Discord client setup, on_message entry/zoog parsing, editing an entry by editing its message, auto de-zooging coined words (with a 4-second random message; 25% of the time a "thank you for using my suggestion" line if it was the latest nudge's suggested zoog), status rotation, the daily streak-nudge task (each nudge ends with "How about <random zoog>?", no repeats within 10, one spelling of "a / b" lines), a "💭 Pondering <zoog>" idle status, the dictionary birthday, announcing each new mini crossword (ending with "Do you think <random crossword-eligible word> will be in it?"), and DMing the owner before a GitHub token expires.
+# Bot entry point: Discord client setup, on_message entry/zoog parsing, editing an entry by editing its message, auto de-zooging coined words (with a 4-second random message; 25% of the time a "thank you for using my suggestion" line if it was today's nudge's suggested zoog, or "I was just thinking of that one" if the Pondering status shows it), status rotation, the daily streak-nudge task (each nudge ends with "How about <random zoog>?", no repeats within 10, one spelling of "a / b" lines), a "💭 Pondering <zoog>" idle status, the dictionary birthday, announcing each new mini crossword (ending with "Do you think <random crossword-eligible word> will be in it?"), and DMing the owner before a GitHub token expires.
 # Related files (what this file needs for certain things):
 # - src/config.py: tokens, channel IDs, nudge settings, logger.
 # - src/github_api.py: reading/writing files and commits on GitHub (streak, nudge state).
@@ -129,19 +129,26 @@ DEZOOG_MESSAGES = {
 }
 DEZOOG_CATEGORY_WEIGHTS = {'common': 79, 'infrequent': 20, 'rare': 1}
 
-# Sent 25% of the time (instead of a normal de-zoog line) when the de-zooged word is the one the
-# latest streak/dry-spell nudge suggested with "How about ___?".
+# Sent 25% of the time (instead of a normal de-zoog line) when the de-zooged word is the zoog that
+# tonight's streak/dry-spell nudge suggested with "How about ___?" (same CT day only), or the zoog
+# the bot's "💭 Pondering ___" idle status is showing right now.
 SUGGESTION_THANKS = "Thank you for using my suggestion. 😭 I feel so validated!"
+PONDERING_THANKS = "Hey, I was just thinking of that one! 💭 Great minds think alike. 🧠"
 SUGGESTION_THANKS_CHANCE = 0.25
 
 
-def was_last_nudge_suggestion(term: str) -> bool:
-    """True if `term` is (one spelling of) the zoog the latest nudge suggested."""
-    recent = load_nudge_state().get("recent_zoogs") or []
-    if not recent:
-        return False
-    spellings = [re.sub(r"\s*\([^)]*\.\)\s*$", "", s).strip().lower() for s in recent[-1].split(" / ")]
+def zoog_line_has(line: str, term: str) -> bool:
+    """True if `term` is one spelling of a Zoogliography line (capitals and a "(n.)" tag don't matter)."""
+    spellings = [re.sub(r"\s*\([^)]*\.\)\s*$", "", s).strip().lower() for s in line.split(" / ")]
     return term.strip().lower() in spellings
+
+
+def was_todays_nudge_suggestion(term: str) -> bool:
+    """True if `term` is the zoog suggested by a nudge sent today (CT)."""
+    state = load_nudge_state()
+    recent = state.get("recent_zoogs") or []
+    today = datetime.now(CENTRAL).strftime("%Y-%m-%d")
+    return bool(recent) and state.get("last_nudge_date") == today and zoog_line_has(recent[-1], term)
 
 
 async def announce_dezoog(channel, term: str):
@@ -149,9 +156,13 @@ async def announce_dezoog(channel, term: str):
     result = dict_manager.dezoog_coined_word(term)
     shown = term if len(term) <= 50 else term[:47] + '...'
     if result:
-        if random.random() < SUGGESTION_THANKS_CHANCE and was_last_nudge_suggestion(term):
-            await channel.send(SUGGESTION_THANKS, delete_after=4)
-            return
+        if random.random() < SUGGESTION_THANKS_CHANCE:
+            if pondering_line and zoog_line_has(pondering_line, term):
+                await channel.send(PONDERING_THANKS, delete_after=4)
+                return
+            if was_todays_nudge_suggestion(term):
+                await channel.send(SUGGESTION_THANKS, delete_after=4)
+                return
         category = random.choices(list(DEZOOG_CATEGORY_WEIGHTS), weights=list(DEZOOG_CATEGORY_WEIGHTS.values()), k=1)[0]
         await channel.send(random.choice(DEZOOG_MESSAGES[category]).format(word=shown), delete_after=4)
     elif result is None:
@@ -189,6 +200,7 @@ def pick_zoog(recent):
     return re.sub(r"\s*\([^)]*\.\)\s*$", "", spelling)  # drop a trailing "(n.)" tag
 
 recent_idle_zoogs = []  # in memory only, so idle statuses don't add commits to the repo
+pondering_line = None   # the Zoogliography line the "💭 Pondering" status is showing right now, if any
 
 IDLE_LABELS = {
     'playing': '🎮 Playing',
@@ -205,9 +217,12 @@ def build_idle_activity():
         weights=list(CATEGORY_WEIGHTS.values()),
         k=1
     )[0]
+    global pondering_line
     kind, name = random.choice(IDLE_ACTIVITIES[category])
+    pondering_line = None
     if kind == 'pondering':
         name = pick_zoog(recent_idle_zoogs) or 'the Unicyclist Zoogliography'
+        pondering_line = recent_idle_zoogs[-1] if name != 'the Unicyclist Zoogliography' else None
     label = f"{IDLE_LABELS[kind]} {name}"[:128]  # Discord's status length limit
 
     # Reading and pondering have no real Discord activity type, so they're plain custom statuses.
@@ -617,7 +632,7 @@ async def clear_entry_errors(message):
 async def handle_entry_message(message, edited=False):
     """Turns a message into a dictionary entry: a new word, or (for an edited message) an update of
     the word that message added earlier. Returns True if the message was an entry the bot understood."""
-    global last_word_time, idle_active
+    global last_word_time, idle_active, pondering_line
     from .dictionary_parser import parse_message_as_entry
 
     content = message.content.strip()
@@ -691,6 +706,7 @@ async def handle_entry_message(message, edited=False):
             status_text = f"🔤 #{word_number}: {truncated_term}"
             await bot.change_presence(activity=discord.CustomActivity(name=status_text))
             await announce_dezoog(message.channel, parsed_entry.term)
+            pondering_line = None   # the status no longer shows the pondered zoog
 
             # Every 100th word gets a celebration reply (a gold image every 500th), see src/milestones.py
             text, image = milestone_message(word_number, parsed_entry.term)
