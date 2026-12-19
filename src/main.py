@@ -1,5 +1,5 @@
 # src/main.py
-# Bot entry point: Discord client setup, on_message entry/zoog parsing, editing an entry by editing its message, auto de-zooging coined words (with a 4-second random message; 25% of the time a "thank you for using my suggestion" line if it was today's nudge's suggested zoog, or "I was just thinking of that one" if the Pondering status shows it), status rotation, the daily streak-nudge task (each nudge ends with "How about <random zoog>?", no repeats within 10, one spelling of "a / b" lines), a "💭 Pondering <zoog>" idle status, the dictionary birthday, announcing each new mini crossword (ending with "Do you think <random crossword-eligible word> will be in it?"), and DMing the owner before a GitHub token expires.
+# Bot entry point: Discord client setup, on_message entry/zoog parsing, editing an entry by editing its message, auto de-zooging coined words (with a 4-second random message; 50% of the time a "thank you for using my suggestion" line if it was today's nudge's suggested zoog, or "I was just thinking of that one" if the Pondering status shows it), status rotation, the daily streak-nudge task (each nudge ends with "How about <random zoog>?", no repeats within 10, one spelling of "a / b" lines), a "💭 Pondering <zoog>" idle status, the dictionary birthday, announcing each new mini crossword (ending with "Do you think <random crossword-eligible word> will be in it?"), and DMing the owner before a GitHub token expires.
 # Related files (what this file needs for certain things):
 # - src/config.py: tokens, channel IDs, nudge settings, logger.
 # - src/github_api.py: reading/writing files and commits on GitHub (streak, nudge state).
@@ -129,12 +129,12 @@ DEZOOG_MESSAGES = {
 }
 DEZOOG_CATEGORY_WEIGHTS = {'common': 79, 'infrequent': 20, 'rare': 1}
 
-# Sent 25% of the time (instead of a normal de-zoog line) when the de-zooged word is the zoog that
+# Sent 50% of the time (instead of a normal de-zoog line) when the de-zooged word is the zoog that
 # tonight's streak/dry-spell nudge suggested with "How about ___?" (same CT day only), or the zoog
 # the bot's "💭 Pondering ___" idle status is showing right now.
-SUGGESTION_THANKS = "Thank you for using my suggestion. 😭 I feel so validated!"
-PONDERING_THANKS = "Hey, I was just thinking of that one! 💭 Great minds think alike. 🧠"
-SUGGESTION_THANKS_CHANCE = 0.25
+SUGGESTION_THANKS = "📖 '{word}' has been de-zooged! Thank you for using my suggestion. 😭 I feel so validated!"
+PONDERING_THANKS = "📖 '{word}' has been de-zooged! Hey, I was just thinking of that one! 💭 Great minds think alike. 🧠"
+SUGGESTION_THANKS_CHANCE = 0.5
 
 
 def zoog_line_has(line: str, term: str) -> bool:
@@ -158,10 +158,10 @@ async def announce_dezoog(channel, term: str):
     if result:
         if random.random() < SUGGESTION_THANKS_CHANCE:
             if pondering_line and zoog_line_has(pondering_line, term):
-                await channel.send(PONDERING_THANKS, delete_after=4)
+                await channel.send(PONDERING_THANKS.format(word=shown), delete_after=4)
                 return
             if was_todays_nudge_suggestion(term):
-                await channel.send(SUGGESTION_THANKS, delete_after=4)
+                await channel.send(SUGGESTION_THANKS.format(word=shown), delete_after=4)
                 return
         category = random.choices(list(DEZOOG_CATEGORY_WEIGHTS), weights=list(DEZOOG_CATEGORY_WEIGHTS.values()), k=1)[0]
         await channel.send(random.choice(DEZOOG_MESSAGES[category]).format(word=shown), delete_after=4)
