@@ -1,5 +1,5 @@
 # src/main.py
-# Bot entry point: Discord client setup, on_message entry/zoog parsing, editing an entry by editing its message, auto de-zooging coined words (with a 4-second random message), status rotation, the daily streak-nudge task (each nudge ends with "How about <random zoog>?", no repeats within 10, one spelling of "a / b" lines), a "💭 Pondering <zoog>" idle status, the dictionary birthday, announcing each new mini crossword, and DMing the owner before a GitHub token expires.
+# Bot entry point: Discord client setup, on_message entry/zoog parsing, editing an entry by editing its message, auto de-zooging coined words (with a 4-second random message), status rotation, the daily streak-nudge task (each nudge ends with "How about <random zoog>?", no repeats within 10, one spelling of "a / b" lines), a "💭 Pondering <zoog>" idle status, the dictionary birthday, announcing each new mini crossword (ending with "Do you think <random crossword-eligible word> will be in it?"), and DMing the owner before a GitHub token expires.
 # Related files (what this file needs for certain things):
 # - src/config.py: tokens, channel IDs, nudge settings, logger.
 # - src/github_api.py: reading/writing files and commits on GitHub (streak, nudge state).
@@ -373,6 +373,22 @@ CROSSWORD_MESSAGES = [
 ]
 
 
+def pick_crossword_word(max_len):
+    """Random existing dictionary word that could be a crossword answer, using the same rule as
+    dictionary-versions/scripts/make_crossword.py build_word_list: only letters, spaces, hyphens and
+    apostrophes, 3 to 12 letters once those are removed, has a definition. One spelling of "a / b"
+    entries. Also no longer than the puzzle (max_len). Returns None if nothing fits."""
+    entries = dict_manager.get_all_entries(dict_manager.find_latest_version())
+    options = []
+    for e in entries:
+        if not (e.definition or "").strip():
+            continue
+        for spelling in re.split(r"\s+/\s+", e.term):
+            if re.fullmatch(r"[A-Za-z' -]+", spelling) and 3 <= len(re.sub(r"[^A-Za-z]", "", spelling)) <= min(12, max_len):
+                options.append(spelling.strip())
+    return random.choice(options) if options else None
+
+
 @tasks.loop(time=time(hour=6, minute=0, tzinfo=CENTRAL))
 async def crossword_announcer():
     today = datetime.now(CENTRAL).strftime("%Y-%m-%d")
@@ -390,7 +406,11 @@ async def crossword_announcer():
     state["last_crossword_announced"] = today
     save_nudge_state(state)   # saved before sending so a restart can't post it twice
     size = f"{puzzle.get('rows')}×{puzzle.get('cols')}"
-    await channel.send(random.choice(CROSSWORD_MESSAGES).format(size=size, url=CROSSWORD_URL))
+    message = random.choice(CROSSWORD_MESSAGES).format(size=size, url=CROSSWORD_URL)
+    word = pick_crossword_word(max(puzzle.get('rows') or 12, puzzle.get('cols') or 12))
+    if word:
+        message += f"\nDo you think {word} will be in it?"
+    await channel.send(message)
 
 
 # GitHub token expiry: when a token expires, saving just stops without any error in Discord.
