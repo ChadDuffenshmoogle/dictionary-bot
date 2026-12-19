@@ -1,5 +1,5 @@
 # src/main.py
-# Bot entry point: Discord client setup, on_message entry/zoog parsing, editing an entry by editing its message, auto de-zooging coined words (with a 4-second random message), status rotation, the daily streak-nudge task (each nudge ends with "How about <random zoog>?"), the dictionary birthday, announcing each new mini crossword, and DMing the owner before a GitHub token expires.
+# Bot entry point: Discord client setup, on_message entry/zoog parsing, editing an entry by editing its message, auto de-zooging coined words (with a 4-second random message), status rotation, the daily streak-nudge task (each nudge ends with "How about <random zoog>?", no repeats within 10, one spelling of "a / b" lines), a "💭 Pondering <zoog>" idle status, the dictionary birthday, announcing each new mini crossword, and DMing the owner before a GitHub token expires.
 # Related files (what this file needs for certain things):
 # - src/config.py: tokens, channel IDs, nudge settings, logger.
 # - src/github_api.py: reading/writing files and commits on GitHub (streak, nudge state).
@@ -55,6 +55,7 @@ IDLE_ACTIVITIES = {
         ('reading', 'Linguistics for Dummies'),
         ('reading', 'the Unicyclist Dictionary'),
         ('reading', 'the Unicyclist Zoogliography'),
+        ('pondering', '{zoog}'),  # a random zoog, filled in by build_idle_activity
     ],
     'infrequent': [
         ('playing', 'Taboo'),
@@ -154,12 +155,31 @@ DRY_SPELL_MESSAGES = {
     ],
 }
 
+RECENT_ZOOG_LIMIT = 10  # a suggested zoog can't come back until 10 others have been used
+
+def pick_zoog(recent):
+    """Random human-made zoog (not a predicted one), skipping the ones in `recent`.
+    For "a / b" lines, one spelling is picked. Adds the line to `recent` (kept at 10).
+    Returns None if the Zoogliography can't be read."""
+    zoogs = dict_manager.get_zoogs()
+    if not zoogs:
+        return None
+    fresh = [z for z in zoogs if z not in recent] or zoogs  # all used? start over
+    line = random.choice(fresh)
+    recent.append(line)
+    del recent[:-RECENT_ZOOG_LIMIT]
+    spelling = random.choice(line.split(" / ")).strip()
+    return re.sub(r"\s*\([^)]*\.\)\s*$", "", spelling)  # drop a trailing "(n.)" tag
+
+recent_idle_zoogs = []  # in memory only, so idle statuses don't add commits to the repo
+
 IDLE_LABELS = {
     'playing': '🎮 Playing',
     'watching': '📺 Watching',
     'listening': '🎵 Listening to',
     'competing': '🏆 Competing in',
     'reading': '📖 Reading',
+    'pondering': '💭 Pondering',
 }
 
 def build_idle_activity():
@@ -169,10 +189,12 @@ def build_idle_activity():
         k=1
     )[0]
     kind, name = random.choice(IDLE_ACTIVITIES[category])
-    label = f"{IDLE_LABELS[kind]} {name}"
+    if kind == 'pondering':
+        name = pick_zoog(recent_idle_zoogs) or 'the Unicyclist Zoogliography'
+    label = f"{IDLE_LABELS[kind]} {name}"[:128]  # Discord's status length limit
 
-    # Reading has no real Discord activity type, so it's a plain custom status.
-    if kind == 'reading':
+    # Reading and pondering have no real Discord activity type, so they're plain custom statuses.
+    if kind in ('reading', 'pondering'):
         return discord.CustomActivity(name=label)
 
     types = {
@@ -232,7 +254,8 @@ def days_since_last_word(word_days):
     last_day = datetime.strptime(max(word_days), "%Y-%m-%d").date()
     return (datetime.now(CENTRAL).date() - last_day).days
 
-def build_nudge_message(days, pool=None):
+def build_nudge_message(days, pool=None, recent=None):
+    """`recent` = the nudge state's list of recently suggested zoogs (updated in place)."""
     if pool is None:
         pool = NUDGE_MESSAGES
     category = random.choices(
@@ -241,9 +264,8 @@ def build_nudge_message(days, pool=None):
         k=1
     )[0]
     message = random.choice(pool[category]).format(days=days)
-    zoogs = dict_manager.get_zoogs()  # the human-made zoogs (not the predicted ones)
-    if zoogs:
-        zoog = re.sub(r"\s*\([^)]*\.\)\s*$", "", random.choice(zoogs))  # drop a trailing "(n.)" tag
+    zoog = pick_zoog(recent if recent is not None else [])
+    if zoog:
         message += f" How about {zoog}?"
     return message
 
@@ -286,8 +308,9 @@ async def streak_nudge():
             return  # already sent the dry-spell message for this gap
         state["last_nudge_date"] = today_str
         state["last_dry_spell_word_day"] = last_word_day
+        message = build_nudge_message(gap, DRY_SPELL_MESSAGES, state.setdefault("recent_zoogs", []))
         save_nudge_state(state)
-        await channel.send(build_nudge_message(gap, DRY_SPELL_MESSAGES))
+        await channel.send(message)
         return
 
     streak = compute_active_streak(word_days)
@@ -296,8 +319,9 @@ async def streak_nudge():
 
     # Save the "sent today" marker first so a double fire can't duplicate.
     state["last_nudge_date"] = today_str
+    message = build_nudge_message(streak, recent=state.setdefault("recent_zoogs", []))
     save_nudge_state(state)
-    await channel.send(build_nudge_message(streak))
+    await channel.send(message)
 
 # The dictionary's birthday: the moment the first word, "forbonk", was coined
 # (Apr 17, 2024 at 9:09 AM CT). The bot celebrates at that time every Apr 17,
