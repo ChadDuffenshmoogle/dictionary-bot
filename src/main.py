@@ -1,5 +1,5 @@
 # src/main.py
-# Bot entry point: Discord client setup, on_message entry/zoog parsing, editing an entry by editing its message, auto de-zooging coined words (with a 4-second random message, plus "That's the Nth former zoog! 🎉" at every 50th former zoog; 50% of the time a "thank you for using my suggestion" line if it was today's nudge's suggested zoog, or "I was just thinking of that one" if the Pondering status shows it), status rotation, the daily streak-nudge task (random minute 9:30–9:59 PM CT; each nudge ends with "How about <random zoog>?", no repeats within 10, one spelling of "a / b" lines), a "💭 Pondering <zoog>" idle status, the dictionary birthday, announcing each new mini crossword (ending with "Do you think <random crossword-eligible word> will be in it?"), and DMing the owner before a GitHub token expires.
+# Bot entry point: Discord client setup, on_message entry/zoog parsing, editing an entry by editing its message, auto de-zooging coined words (with a 4-second random message, plus a separate, lasting "🎉 'word' is the Nth former zoog!" message at every 50th former zoog; 50% of the time a "thank you for using my suggestion" line if it was today's nudge's suggested zoog, or "I was just thinking of that one" if the Pondering status shows it), status rotation, the daily streak-nudge task (random minute 9:30–9:59 PM CT; each nudge ends with "How about <random zoog>?", no repeats within 10, one spelling of "a / b" lines), a "💭 Pondering <zoog>" idle status, the dictionary birthday, announcing each new mini crossword (ending with "Do you think <random crossword-eligible word> will be in it?"), and DMing the owner before a GitHub token expires.
 # Related files (what this file needs for certain things):
 # - src/config.py: tokens, channel IDs, nudge settings, logger.
 # - src/github_api.py: reading/writing files and commits on GitHub (streak, nudge state).
@@ -135,7 +135,7 @@ DEZOOG_CATEGORY_WEIGHTS = {'common': 79, 'infrequent': 20, 'rare': 1}
 SUGGESTION_THANKS = "📖 '{word}' has been de-zooged! Thank you for using my suggestion. 😭 I feel so validated!"
 PONDERING_THANKS = "📖 '{word}' has been de-zooged! Hey, I was just thinking of that one! 💭 Great minds think alike. 🧠"
 SUGGESTION_THANKS_CHANCE = 0.5
-FORMER_ZOOG_MILESTONE = 50   # the de-zoog line also says "That's the 50th former zoog! 🎉" at 50, 100, 150...
+FORMER_ZOOG_MILESTONE = 50   # at 50, 100, 150... former zoogs the bot also posts "🎉 'word' is the 50th former zoog!" (not deleted)
 
 
 def zoog_line_has(line: str, term: str) -> bool:
@@ -166,10 +166,10 @@ async def announce_dezoog(channel, term: str):
         if text is None:
             category = random.choices(list(DEZOOG_CATEGORY_WEIGHTS), weights=list(DEZOOG_CATEGORY_WEIGHTS.values()), k=1)[0]
             text = random.choice(DEZOOG_MESSAGES[category]).format(word=shown)
-        count = getattr(dict_manager, "former_zoog_count", None)
-        if count and count % FORMER_ZOOG_MILESTONE == 0:   # every 50th word in the Former Zoogs category
-            text += f" That's the {ordinal(count)} former zoog! 🎉"
         await channel.send(text, delete_after=4)
+        count = getattr(dict_manager, "former_zoog_count", None)
+        if count and count % FORMER_ZOOG_MILESTONE == 0:   # every 50th word in the Former Zoogs category: its own message, kept
+            await channel.send(f"🎉 '{shown}' is the {ordinal(count)} former zoog!")
     elif result is None:
         await channel.send(f"⚠️ Couldn't de-zoog '{shown}' ({dict_manager.zoog_error or 'unknown error'}). Try `dezoog: {shown}`.", delete_after=4)
 
