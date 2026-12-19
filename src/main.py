@@ -1,5 +1,5 @@
 # src/main.py
-# Bot entry point: Discord client setup, on_message entry/zoog parsing, editing an entry by editing its message, auto de-zooging coined words (with a 4-second random message; 50% of the time a "thank you for using my suggestion" line if it was today's nudge's suggested zoog, or "I was just thinking of that one" if the Pondering status shows it), status rotation, the daily streak-nudge task (each nudge ends with "How about <random zoog>?", no repeats within 10, one spelling of "a / b" lines), a "💭 Pondering <zoog>" idle status, the dictionary birthday, announcing each new mini crossword (ending with "Do you think <random crossword-eligible word> will be in it?"), and DMing the owner before a GitHub token expires.
+# Bot entry point: Discord client setup, on_message entry/zoog parsing, editing an entry by editing its message, auto de-zooging coined words (with a 4-second random message; 50% of the time a "thank you for using my suggestion" line if it was today's nudge's suggested zoog, or "I was just thinking of that one" if the Pondering status shows it), status rotation, the daily streak-nudge task (random minute 9:30–9:59 PM CT; each nudge ends with "How about <random zoog>?", no repeats within 10, one spelling of "a / b" lines), a "💭 Pondering <zoog>" idle status, the dictionary birthday, announcing each new mini crossword (ending with "Do you think <random crossword-eligible word> will be in it?"), and DMing the owner before a GitHub token expires.
 # Related files (what this file needs for certain things):
 # - src/config.py: tokens, channel IDs, nudge settings, logger.
 # - src/github_api.py: reading/writing files and commits on GitHub (streak, nudge state).
@@ -313,8 +313,34 @@ def save_nudge_state(state):
         "Update nudge state"
     )
 
-@tasks.loop(time=time(hour=22, minute=0, tzinfo=CENTRAL))
+# The nudge goes out at a random minute between 9:30 and 9:59 PM CT. The chosen minute is saved in
+# nudge state ("nudge_plan") so a restart keeps the same time instead of picking a new one.
+NUDGE_WINDOW_START = time(21, 30)
+NUDGE_WINDOW_END = time(22, 0)
+nudge_plan = None   # in-memory copy of today's plan, so the state file isn't read every minute
+
+
+@tasks.loop(minutes=1)
 async def streak_nudge():
+    global nudge_plan
+    now = datetime.now(CENTRAL)
+    if not (NUDGE_WINDOW_START <= now.time() < NUDGE_WINDOW_END):
+        return
+    today_str = now.strftime("%Y-%m-%d")
+    if not nudge_plan or nudge_plan.get("date") != today_str:
+        state = load_nudge_state()
+        nudge_plan = state.get("nudge_plan")
+        if not nudge_plan or nudge_plan.get("date") != today_str:
+            nudge_plan = {"date": today_str, "at": f"21:{random.randint(30, 59):02d}", "done": False}
+            state["nudge_plan"] = nudge_plan
+            save_nudge_state(state)
+    if nudge_plan.get("done") or now.strftime("%H:%M") < nudge_plan["at"]:
+        return
+    nudge_plan["done"] = True   # in memory; send_streak_nudge's own date check stops repeats after a restart
+    await send_streak_nudge()
+
+
+async def send_streak_nudge():
     state = load_nudge_state()
     if not state.get("enabled", True):
         return
