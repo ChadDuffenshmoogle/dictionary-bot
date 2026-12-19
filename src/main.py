@@ -1,5 +1,5 @@
 # src/main.py
-# Bot entry point: Discord client setup, on_message entry/zoog parsing, editing an entry by editing its message, auto de-zooging coined words (with a 4-second random message), status rotation, the daily streak-nudge task, the dictionary birthday, announcing each new mini crossword, and DMing the owner before a GitHub token expires.
+# Bot entry point: Discord client setup, on_message entry/zoog parsing, editing an entry by editing its message, auto de-zooging coined words (with a 4-second random message), status rotation, the daily streak-nudge task (each nudge ends with "How about <random zoog>?"), the dictionary birthday, announcing each new mini crossword, and DMing the owner before a GitHub token expires.
 # Related files (what this file needs for certain things):
 # - src/config.py: tokens, channel IDs, nudge settings, logger.
 # - src/github_api.py: reading/writing files and commits on GitHub (streak, nudge state).
@@ -240,7 +240,12 @@ def build_nudge_message(days, pool=None):
         weights=list(NUDGE_CATEGORY_WEIGHTS.values()),
         k=1
     )[0]
-    return random.choice(pool[category]).format(days=days)
+    message = random.choice(pool[category]).format(days=days)
+    zoogs = dict_manager.get_zoogs()  # the human-made zoogs (not the predicted ones)
+    if zoogs:
+        zoog = re.sub(r"\s*\([^)]*\.\)\s*$", "", random.choice(zoogs))  # drop a trailing "(n.)" tag
+        message += f" How about {zoog}?"
+    return message
 
 def load_nudge_state():
     return github_api.get_json_file(
