@@ -691,25 +691,33 @@ async def handle_entry_message(message, edited=False):
         # An edited message that already added a word updates that word instead of adding another
         old_term = dict_manager.get_entry_message_term(message.id) if edited else None
 
-        if old_term:
-            success = dict_manager.replace_entry(
-                old_term,
-                parsed_entry.term,
-                parsed_entry.pos,
-                parsed_entry.definition,
-                pronunciation=parsed_entry.pronunciation,
-                etymology=parsed_entry.etymology,
-                sections=parsed_entry.sections
-            )
-        else:
-            success = dict_manager.add_entry(
-                parsed_entry.term,
-                parsed_entry.pos,
-                parsed_entry.definition,
-                pronunciation=parsed_entry.pronunciation,
-                etymology=parsed_entry.etymology,
-                sections=parsed_entry.sections
-            )
+        # Words posted right after each other: GitHub can still hand back the copy from before the last save
+        # for a few seconds, so that save gets refused (409). Wait and try again with a fresh copy.
+        for attempt in range(4):
+            dict_manager.github.last_status = None
+            if old_term:
+                success = dict_manager.replace_entry(
+                    old_term,
+                    parsed_entry.term,
+                    parsed_entry.pos,
+                    parsed_entry.definition,
+                    pronunciation=parsed_entry.pronunciation,
+                    etymology=parsed_entry.etymology,
+                    sections=parsed_entry.sections
+                )
+            else:
+                success = dict_manager.add_entry(
+                    parsed_entry.term,
+                    parsed_entry.pos,
+                    parsed_entry.definition,
+                    pronunciation=parsed_entry.pronunciation,
+                    etymology=parsed_entry.etymology,
+                    sections=parsed_entry.sections
+                )
+            if success or dict_manager.github.last_status not in (409, 422) or attempt == 3:
+                break
+            logger.info(f"Save of '{parsed_entry.term}' was refused (GitHub still catching up), retrying")
+            await asyncio.sleep(2 * (attempt + 1))
 
         if success and old_term:
             if old_term != parsed_entry.term:
@@ -755,7 +763,8 @@ async def handle_entry_message(message, edited=False):
                 await message.reply(f"❌ Could not update '{old_term}'. It may no longer be in the dictionary, or the new word may already exist.", mention_author=False)
                 logger.warning(f"Failed to update entry: {old_term}")
             else:
-                await message.reply(f"❌ Could not add '{parsed_entry.term}'. It may already exist (words added before editing was supported can't be updated from their message) or there was an error.", mention_author=False)
+                reason = dict_manager.github.last_error if dict_manager.github.last_status in (409, 422) else ""
+                await message.reply(f"❌ Could not add '{parsed_entry.term}'. " + (reason or "It may already exist (words added before editing was supported can't be updated from their message) or there was an error."), mention_author=False)
                 logger.warning(f"Failed to add entry: {parsed_entry.term}")
 
     except Exception as e:
