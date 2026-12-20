@@ -760,10 +760,11 @@ async def handle_entry_message(message, edited=False):
         else:
             await message.add_reaction('❌')
             if old_term:
-                await message.reply(f"❌ Could not update '{old_term}'. It may no longer be in the dictionary, or the new word may already exist.", mention_author=False)
+                reason = dict_manager.github.last_error
+                await message.reply(f"❌ Could not update '{old_term}'. " + (reason or "It may no longer be in the dictionary, or the new word may already exist."), mention_author=False)
                 logger.warning(f"Failed to update entry: {old_term}")
             else:
-                reason = dict_manager.github.last_error if dict_manager.github.last_status in (409, 422) else ""
+                reason = dict_manager.github.last_error   # empty when GitHub didn't complain (e.g. the word already exists)
                 await message.reply(f"❌ Could not add '{parsed_entry.term}'. " + (reason or "It may already exist (words added before editing was supported can't be updated from their message) or there was an error."), mention_author=False)
                 logger.warning(f"Failed to add entry: {parsed_entry.term}")
 
