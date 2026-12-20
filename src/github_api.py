@@ -3,6 +3,7 @@
 import logging
 import requests
 import base64
+import time
 from typing import List, Optional
 
 # Fix the import by using relative import (correct for package structure)
@@ -19,6 +20,10 @@ class GitHubAPI:
             logger.error("GitHub PAT not found in environment variables")
             raise ValueError("GitHub PAT is required")
             
+        # file path -> (sha, time read) of the last copy this bot read with get_file_content. A save right
+        # after a read uses THAT sha, so if GitHub handed back an old copy (it can lag a few seconds right
+        # after a save), the save is refused (409) instead of quietly overwriting the newer file.
+        self._read_sha = {}
         self.headers = {
             "Authorization": f"token {YOUR_GITHUB_PAT}",
             "Accept": "application/vnd.github.v3+json"
@@ -114,6 +119,7 @@ class GitHubAPI:
             
             # Decode base64 content
             content = base64.b64decode(file_data['content']).decode('utf-8')
+            self._read_sha[filename] = (file_data.get('sha'), time.time())
             logger.info(f"Successfully retrieved content for {filename} ({len(content)} characters)")
             return content
             
@@ -170,8 +176,9 @@ class GitHubAPI:
             # Encode content to base64
             encoded_content = base64.b64encode(content.encode('utf-8')).decode('utf-8')
             
-            # Check if file exists to get SHA for update
-            sha = self.get_file_sha(file_path)
+            # Use the sha of the copy that was just read (see _read_sha in __init__); otherwise look it up
+            read = self._read_sha.get(file_path)
+            sha = read[0] if read and read[0] and time.time() - read[1] < 120 else self.get_file_sha(file_path)
             
             url = f"{self.base_url}/{file_path}"
             payload = {
@@ -191,10 +198,15 @@ class GitHubAPI:
             
             if response.status_code in [200, 201]:
                 logger.info(f"Successfully {'updated' if sha else 'created'} file: {file_path}")
+                try:
+                    self._read_sha[file_path] = (response.json()["content"]["sha"], time.time())
+                except Exception:
+                    self._read_sha.pop(file_path, None)
                 return True
             else:
                 if response.status_code in (409, 422):
-                    self.last_error = f"`{file_path}` changed on GitHub while the bot was saving (probably the stats script adding autozoogs at the same moment). Nothing was saved. Try again in a minute."
+                    self._read_sha.pop(file_path, None)
+                    self.last_error = f"`{file_path}` changed on GitHub while the bot was saving (another save happened at the same moment, or GitHub was still catching up on the last one). Nothing was saved. Try again in a minute."
                 elif response.status_code == 401:
                     self.last_error = "GitHub rejected the bot's token (it may be expired). Nothing was saved."
                 elif response.status_code == 403:
