@@ -11,6 +11,16 @@ from .config import GITHUB_OWNER, GITHUB_REPO, GITHUB_BRANCH, YOUR_GITHUB_PAT
 
 logger = logging.getLogger(__name__)
 
+def github_says(response) -> str:
+    """A short snippet of GitHub's own error reply, added to error messages, e.g. ' GitHub said: 409 "is at abc but expected def"'."""
+    try:
+        detail = response.json().get("message", "")
+    except Exception:
+        detail = (response.text or "").strip()
+    detail = " ".join(str(detail).split())[:150]
+    return f' GitHub said: {response.status_code} "{detail}"' if detail else f" GitHub said: {response.status_code}"
+
+
 class GitHubAPI:
     """
     A class to interact with the GitHub API for file management.
@@ -99,18 +109,18 @@ class GitHubAPI:
             self.last_status = response.status_code
             
             if response.status_code == 404:
-                self.last_error = f"`{filename}` wasn't found on GitHub."
+                self.last_error = f"`{filename}` wasn't found on GitHub." + github_says(response)
                 logger.warning(f"File not found: {filename}")
                 # Let's also try to list files again to see what's available
                 available_files = self.list_dictionary_files()
                 logger.warning(f"Available dictionary files: {available_files}")
                 return None
             elif response.status_code == 401:
-                self.last_error = "GitHub rejected the bot's token (it may be expired). Reading the file failed."
+                self.last_error = "GitHub rejected the bot's token (it may be expired). Reading the file failed." + github_says(response)
                 logger.error("GitHub API returned 401 Unauthorized when getting file content")
                 return None
             elif response.status_code == 403:
-                self.last_error = "GitHub refused access while reading the file (token permissions or rate limit). Try again in a few minutes."
+                self.last_error = "GitHub refused access while reading the file (token permissions or rate limit). Try again in a few minutes." + github_says(response)
                 logger.error("GitHub API returned 403 Forbidden when getting file content")
                 return None
                 
@@ -215,6 +225,7 @@ class GitHubAPI:
                     self.last_error = "GitHub couldn't find the repo or branch to save to. Nothing was saved."
                 else:
                     self.last_error = f"GitHub returned error {response.status_code} while saving. Nothing was saved."
+                self.last_error += github_says(response)
                 logger.error(f"Failed to {'update' if sha else 'create'} file: {file_path}")
                 logger.error(f"Status: {response.status_code}, Response: {response.text}")
                 return False
