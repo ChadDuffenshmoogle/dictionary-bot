@@ -85,7 +85,7 @@ class DictionaryManager:
 
         # No CORPUS section in the file anymore -- check duplicates
         # against the actual parsed dictionary entries instead.
-        existing_entries = self.get_all_entries(latest)
+        existing_entries = parse_dictionary_entries(latest_content)   # same copy that gets saved (no second read)
         logger.info(f"Loaded {len(existing_entries)} entries for version {latest}")
 
         if any(term.lower() == e.term.lower() for e in existing_entries):
