@@ -1,5 +1,5 @@
 # src/main.py
-# Bot entry point: Discord client setup, on_message entry/zoog parsing, editing an entry by editing its message, auto de-zooging coined words (with a 4-second random message, plus a separate, lasting "🎉 'word' is the Nth former zoog!" message at every 50th former zoog; 50% of the time a "thank you for using my suggestion" line if it was today's nudge's suggested zoog, or "I was just thinking of that one" if the Pondering status shows it), status rotation, the daily streak-nudge task (random minute 7:00–7:59 PM CT; each nudge ends with "How about <random zoog>?", no repeats within 10, one spelling of "a / b" lines), a "💭 Pondering <zoog>" idle status, the dictionary birthday, announcing each new mini crossword (ending with "Do you think <random crossword-eligible word> will be in it?"), and DMing the owner before a GitHub token expires.
+# Bot entry point: Discord client setup, on_message entry/zoog parsing, editing an entry by editing its message, auto de-zooging coined words (with a 4-second random message, plus a separate, lasting "🎉 'word' is the Nth former zoog!" message at every 50th former zoog; 50% of the time a "thank you for using my suggestion" line if it was today's nudge's suggested zoog, or "I was just thinking of that one" if the Pondering status shows it), status rotation, the daily streak-nudge task (random minute 7:00–7:59 PM CT; each nudge ends with "How about <random zoog>?", no repeats within 10, one spelling of "a / b" lines), the 11:30 PM CT emergency reminder (🚨, suggests 3 zoogs) if there is still no word, a "💭 Pondering <zoog>" idle status, the dictionary birthday, announcing each new mini crossword (ending with "Do you think <random crossword-eligible word> will be in it?"), and DMing the owner before a GitHub token expires.
 # Related files (what this file needs for certain things):
 # - src/config.py: tokens, channel IDs, nudge settings, logger.
 # - src/github_api.py: reading/writing files and commits on GitHub (streak, nudge state).
@@ -145,11 +145,14 @@ def zoog_line_has(line: str, term: str) -> bool:
 
 
 def was_todays_nudge_suggestion(term: str) -> bool:
-    """True if `term` is the zoog suggested by a nudge sent today (CT)."""
+    """True if `term` is a zoog suggested by a nudge or emergency reminder sent today (CT)."""
     state = load_nudge_state()
     recent = state.get("recent_zoogs") or []
     today = datetime.now(CENTRAL).strftime("%Y-%m-%d")
-    return bool(recent) and state.get("last_nudge_date") == today and zoog_line_has(recent[-1], term)
+    count = 1 if state.get("last_nudge_date") == today else 0
+    if state.get("last_emergency_date") == today:
+        count += 3   # the emergency reminder suggests 3 zoogs
+    return count > 0 and any(zoog_line_has(line, term) for line in recent[-count:])
 
 
 async def announce_dezoog(channel, term: str):
@@ -291,8 +294,12 @@ def days_since_last_word(word_days):
     last_day = datetime.strptime(max(word_days), "%Y-%m-%d").date()
     return (datetime.now(CENTRAL).date() - last_day).days
 
-def build_nudge_message(days, pool=None, recent=None):
-    """`recent` = the nudge state's list of recently suggested zoogs (updated in place)."""
+# Any run of emojis in a reminder; the emergency reminder swaps each one for a single 🚨.
+EMOJI_RUN = re.compile("[\U0001F000-\U0001FAFF\u2300-\u23FF\u2600-\u27BF\u2B00-\u2BFF\u203C\u2049\uFE0F\u200D]+")
+
+def build_nudge_message(days, pool=None, recent=None, emergency=False):
+    """`recent` = the nudge state's list of recently suggested zoogs (updated in place).
+    `emergency` = use 🚨 instead of the usual emojis and suggest 3 zoogs instead of 1."""
     if pool is None:
         pool = NUDGE_MESSAGES
     category = random.choices(
@@ -301,6 +308,15 @@ def build_nudge_message(days, pool=None, recent=None):
         k=1
     )[0]
     message = random.choice(pool[category]).format(days=days)
+    if emergency:
+        message = EMOJI_RUN.sub("🚨", message)
+        if "🚨" not in message:
+            message = "🚨 " + message
+        recent = recent if recent is not None else []
+        zoogs = [pick_zoog(recent) for _ in range(3)]
+        if all(zoogs):
+            message += f" How about {zoogs[0]}? {zoogs[1]}??? maybe {zoogs[2]}?!?"
+        return message
     zoog = pick_zoog(recent if recent is not None else [])
     if zoog:
         message += f" How about {zoog}?"
@@ -383,6 +399,39 @@ async def send_streak_nudge():
     # Save the "sent today" marker first so a double fire can't duplicate.
     state["last_nudge_date"] = today_str
     message = build_nudge_message(streak, recent=state.setdefault("recent_zoogs", []))
+    save_nudge_state(state)
+    await channel.send(message)
+
+# Emergency reminder: 11:30 PM CT, only if there is still no word today. Like the regular reminder, it
+# needs a streak to save, or a dry-spell message sent earlier today (so long dry spells don't get one every night).
+@tasks.loop(time=time(23, 30, tzinfo=CENTRAL))
+async def emergency_nudge():
+    state = load_nudge_state()
+    if not state.get("enabled", True):
+        return
+
+    today_str = datetime.now(CENTRAL).strftime("%Y-%m-%d")
+    if state.get("last_emergency_date") == today_str:
+        return  # already sent today
+
+    word_days = get_word_days()
+    if today_str in word_days:
+        return  # a word was already added today
+
+    channel = bot.get_channel(NUDGE_CHANNEL_ID)
+    if channel is None:
+        logger.error(f"Nudge channel {NUDGE_CHANNEL_ID} not found")
+        return
+
+    days, pool = compute_active_streak(word_days), NUDGE_MESSAGES
+    if days < 1:
+        days, pool = days_since_last_word(word_days), DRY_SPELL_MESSAGES
+        if days is None or days < DRY_SPELL_DAYS or state.get("last_nudge_date") != today_str:
+            return
+
+    # Save the "sent today" marker first so a restart can't duplicate it.
+    state["last_emergency_date"] = today_str
+    message = build_nudge_message(days, pool, state.setdefault("recent_zoogs", []), emergency=True)
     save_nudge_state(state)
     await channel.send(message)
 
@@ -597,6 +646,9 @@ async def on_ready():
 
     if not streak_nudge.is_running():
         streak_nudge.start()
+
+    if not emergency_nudge.is_running():
+        emergency_nudge.start()
 
     if not dictionary_birthday.is_running():
         dictionary_birthday.start()
