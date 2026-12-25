@@ -297,6 +297,11 @@ def days_since_last_word(word_days):
 # Any run of emojis in a reminder; the emergency reminder swaps each one for a single 🚨.
 EMOJI_RUN = re.compile("[\U0001F000-\U0001FAFF\u2300-\u23FF\u2600-\u27BF\u2B00-\u2BFF\u203C\u2049\uFE0F\u200D]+")
 
+# Reminders that get their own emergency wording instead of the 🚨 swap (regular message: emergency message).
+EMERGENCY_VERSIONS = {
+    "{days} 📅. 🤔💭👀🧐🫵✍️📄❔🙏😊⁉️": "🚨 {days} 📅 🚨 ⏰😱🫵✍️📄🙏😭⁉️ 🚨",
+}
+
 def build_nudge_message(days, pool=None, recent=None, emergency=False):
     """`recent` = the nudge state's list of recently suggested zoogs (updated in place).
     `emergency` = use 🚨 instead of the usual emojis and suggest 3 zoogs instead of 1."""
@@ -307,11 +312,15 @@ def build_nudge_message(days, pool=None, recent=None, emergency=False):
         weights=list(NUDGE_CATEGORY_WEIGHTS.values()),
         k=1
     )[0]
-    message = random.choice(pool[category]).format(days=days)
+    template = random.choice(pool[category])
+    message = template.format(days=days)
     if emergency:
-        message = EMOJI_RUN.sub("🚨", message)
-        if "🚨" not in message:
-            message = "🚨 " + message
+        if template in EMERGENCY_VERSIONS:
+            message = EMERGENCY_VERSIONS[template].format(days=days)
+        else:
+            message = EMOJI_RUN.sub("🚨", message)
+            if "🚨" not in message:
+                message = "🚨 " + message
         recent = recent if recent is not None else []
         zoogs = [pick_zoog(recent) for _ in range(3)]
         if all(zoogs):
