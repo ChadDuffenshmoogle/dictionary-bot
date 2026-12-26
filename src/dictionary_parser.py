@@ -39,6 +39,32 @@ def _one_line(text: str) -> str:
     return re.sub(r'\s+', ' ', text or '').strip()
 
 
+# Different ways to type the same part of speech -> the one label that gets saved.
+# Periods, spaces, and capital letters don't matter here ("Adj", "adj." and "a." all become "adj.").
+# Labels that aren't in this list are saved exactly as typed.
+POS_LABELS = {
+    'n': 'n.', 'noun': 'n.',
+    'pn': 'p.n.', 'propn': 'p.n.', 'propernoun': 'p.n.',
+    'v': 'v.', 'verb': 'v.',
+    'a': 'adj.', 'adj': 'adj.', 'adjective': 'adj.',
+    'adv': 'adv.', 'adverb': 'adv.',
+    'expr': 'expr.', 'exp': 'expr.', 'expression': 'expr.', 'idiom': 'expr.',
+    'inter': 'inter.', 'int': 'inter.', 'interj': 'inter.', 'interjection': 'inter.',
+    'acr': 'acr.', 'acro': 'acr.', 'acronym': 'acr.',
+    'abbr': 'abbr.', 'abbreviation': 'abbr.',
+    'ono': 'ono.', 'onomatopoeia': 'ono.',
+    'pron': 'pron.', 'pronoun': 'pron.',
+    'prep': 'prep.', 'preposition': 'prep.',
+    'conj': 'conjunction', 'conjunction': 'conjunction',
+}
+
+
+def standard_pos(pos: str) -> str:
+    """Turns a typed label into the standard one. Handles combined labels too, like "Cyrilism, a" or "v + pron"."""
+    parts = re.split(r'(\s*[,+/]\s*)', _one_line(pos))
+    return ''.join(POS_LABELS.get(re.sub(r'[.\s]', '', x).lower(), x) for x in parts)
+
+
 # ---------------------------------------------------------------------------
 # On-disk format (written by the bot and by the wiki editor)
 #
@@ -69,7 +95,7 @@ def format_entry(term: str, sections: List[Dict], etymology: Optional[str] = Non
             defs.append({"text": _one_line(d["text"]),
                          "examples": [_one_line(x) for x in exs if _one_line(x)]})
         if defs:
-            secs.append({"pos": _one_line(s.get("pos", "")) or "n.", "defs": defs})
+            secs.append({"pos": standard_pos(s.get("pos", "")) or "n.", "defs": defs})
     etymology = _one_line(etymology or "")
     pron = _one_line(pronunciation or "")
     if pron and not (pron.startswith('/') and pron.endswith('/')):
