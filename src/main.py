@@ -838,6 +838,46 @@ async def handle_entry_message(message, edited=False):
 
     return True
 
+async def handle_reply_addition(message):
+    """A reply to the message that coined a word can add to that word ("Ex: ...", "+ another meaning", "Syn: ...").
+    Returns True if the reply was an addition. Any other reply is left alone."""
+    from .dictionary_parser import parse_additions
+    if not message.reference or not message.reference.message_id:
+        return False
+    additions, chosen = parse_additions(message.content), None
+    if additions is None and "\n" in message.content.strip():
+        # If one message coined several words, the first line of the reply can say which one is meant
+        first, rest = message.content.strip().split("\n", 1)
+        additions, chosen = parse_additions(rest), first.strip().rstrip(":").strip().lower()
+    if not additions:
+        return False
+    try:
+        terms = dict_manager.terms_for_message(message.reference.message_id)
+        if chosen is not None:
+            terms = [t for t in terms if chosen in [t.lower()] + [p.strip().lower() for p in re.split(r"\s+/\s+", t)]]
+        if not terms:
+            return False
+        if len(terms) > 1:
+            await message.reply(f"📝 That message coined {len(terms)} words: {', '.join(terms)}. "
+                                "Reply again with the word you mean on the first line.", mention_author=False)
+            return True
+        for attempt in range(4):   # GitHub can refuse a save made right after another one, so try again
+            dict_manager.github.last_status = None
+            problem = dict_manager.add_to_entry(terms[0], additions)
+            if not problem or dict_manager.github.last_status not in (409, 422) or attempt == 3:
+                break
+            await asyncio.sleep(2 * (attempt + 1))
+        if problem:
+            await message.add_reaction('❌')
+            await message.reply(f"❌ Could not add to '{terms[0]}'. {problem}", mention_author=False)
+        else:
+            await message.add_reaction('✅')   # stays, so everyone can see that this reply changed the entry
+    except Exception as e:
+        logger.error(f"Error adding to a word from a reply: {e}")
+        await message.add_reaction('❌')
+        await message.reply(f"❌ An error occurred while adding to the word: {e}", mention_author=False)
+    return True
+
 # Updated @bot.event on_message function for src/main.py
 
 @bot.event
@@ -895,6 +935,10 @@ async def on_message(message):
             await message.channel.send("📝 Add something after `dezoog: ` to remove it.")
         return
 
+    # A reply to the message that coined a word can add to that word
+    if await handle_reply_addition(message):
+        return
+
     # Try to turn the message into a dictionary entry (a new word, or a fixed-up one)
     if await handle_entry_message(message):
         return  # Don't process commands if we've handled an entry
@@ -919,6 +963,11 @@ async def on_raw_message_edit(payload):
     except discord.HTTPException:
         return
     if message.author == bot.user:
+        return
+
+    # Editing a reply that added to a word doesn't change the word again
+    from .dictionary_parser import parse_additions
+    if message.reference and parse_additions(content):
         return
 
     logger.info(f'Edited message from {message.author}')
