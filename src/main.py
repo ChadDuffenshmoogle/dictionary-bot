@@ -743,7 +743,7 @@ async def handle_entry_message(message, edited=False):
         logger.info("Message had definition indicators but couldn't be parsed as entry")
         # Maybe send a helpful message about format if it really looks like they're trying
         if re.search(r'\([^)]*\)\s*-', content):
-            await message.reply("📝 I detected what looks like a dictionary entry, but couldn't parse it. Make sure it follows the format: `word (pos) - definition` (extras: `+ another meaning`, `Ex: example`, `(v.) - other part of speech`, `Etymology: ...` or `Ety: ...`, `Pron: ...`). You can fix it by editing your message and I'll try again.", mention_author=False)
+            await message.reply("📝 I detected what looks like a dictionary entry, but couldn't parse it. Make sure it follows the format: `word (pos) - definition` (extras: `+ another meaning`, `Ex: example`, `(v.) - other part of speech`, `Etymology: ...` or `Ety: ...`, `Pron: ...`, `Syn: ...`, `Ant: ...`, `Derived: ...`, `See also: ...`). You can fix it by editing your message and I'll try again.", mention_author=False)
         return False
 
     logger.info(f"Successfully parsed entry: {parsed_entry.term} ({parsed_entry.pos})")
@@ -764,7 +764,8 @@ async def handle_entry_message(message, edited=False):
                     parsed_entry.definition,
                     pronunciation=parsed_entry.pronunciation,
                     etymology=parsed_entry.etymology,
-                    sections=parsed_entry.sections
+                    sections=parsed_entry.sections,
+                    related=parsed_entry.related
                 )
             else:
                 success = dict_manager.add_entry(
@@ -773,7 +774,8 @@ async def handle_entry_message(message, edited=False):
                     parsed_entry.definition,
                     pronunciation=parsed_entry.pronunciation,
                     etymology=parsed_entry.etymology,
-                    sections=parsed_entry.sections
+                    sections=parsed_entry.sections,
+                    related=parsed_entry.related
                 )
             if success or dict_manager.github.last_status not in (409, 422) or attempt == 3:
                 break
