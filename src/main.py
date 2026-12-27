@@ -721,17 +721,25 @@ async def clear_entry_errors(message):
     except discord.HTTPException:
         pass
 
-async def handle_entry_message(message, edited=False):
+# Message id -> what a message said before an edit that could not be saved. The next edit is compared with that
+# text, so the changes that weren't saved aren't forgotten.
+unsaved_edits = {}
+
+async def handle_entry_message(message, edited=False, previous_text=None):
     """Turns a message into a dictionary entry: a new word, or (for an edited message) an update of
-    the word that message added earlier. Returns True if the message was an entry the bot understood."""
+    the word that message added earlier. Returns True if the message was an entry the bot understood.
+    previous_text is what an edited message said before the edit, if the bot still remembers it."""
     global last_word_time, idle_active, pondering_line
-    from .dictionary_parser import parse_message_as_entry
+    from .dictionary_parser import parse_message_as_entry, message_model
 
     content = message.content.strip()
     if not looks_like_entry(content):
         return False
 
     logger.info("Message appears to contain dictionary entry format")
+    if edited:
+        previous_text = unsaved_edits.pop(message.id, previous_text)
+        unsaved_edits[message.id] = previous_text   # taken out again once this edit is saved
 
     # An edited message starts fresh: the bot's old ❌ and error replies come off
     if edited:
@@ -751,6 +759,9 @@ async def handle_entry_message(message, edited=False):
     try:
         # An edited message that already added a word updates that word instead of adding another
         old_term = dict_manager.get_entry_message_term(message.id) if edited else None
+        before = parse_message_as_entry(previous_text) if old_term and previous_text else None
+        if before and before.term == parsed_entry.term:
+            parsed_entry.term = old_term   # the poster didn't touch the word itself, so keep its current name
 
         # Words posted right after each other: GitHub can still hand back the copy from before the last save
         # for a few seconds, so that save gets refused (409). Wait and try again with a fresh copy.
@@ -765,7 +776,9 @@ async def handle_entry_message(message, edited=False):
                     pronunciation=parsed_entry.pronunciation,
                     etymology=parsed_entry.etymology,
                     sections=parsed_entry.sections,
-                    related=parsed_entry.related
+                    related=parsed_entry.related,
+                    new=message_model(parsed_entry),
+                    before=message_model(before) if before else None
                 )
             else:
                 success = dict_manager.add_entry(
@@ -782,6 +795,8 @@ async def handle_entry_message(message, edited=False):
             logger.info(f"Save of '{parsed_entry.term}' was refused (GitHub still catching up), retrying")
             await asyncio.sleep(2 * (attempt + 1))
 
+        if success:
+            unsaved_edits.pop(message.id, None)
         if success and old_term:
             if old_term != parsed_entry.term:
                 dict_manager.save_entry_message(message.id, parsed_entry.term)
@@ -971,7 +986,8 @@ async def on_raw_message_edit(payload):
         return
 
     logger.info(f'Edited message from {message.author}')
-    await handle_entry_message(message, edited=True)
+    previous = payload.cached_message   # the message before this edit (only if it was posted since the bot last restarted)
+    await handle_entry_message(message, edited=True, previous_text=previous.content if previous else None)
 
 @bot.event
 async def on_command_error(ctx, error):
