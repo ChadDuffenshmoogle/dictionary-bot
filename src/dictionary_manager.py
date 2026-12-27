@@ -14,7 +14,7 @@ import pytz
 from datetime import datetime
 from typing import Optional, List
 from .github_api import GitHubAPI
-from .dictionary_parser import DictionaryEntry, parse_dictionary_entries, sort_key_ignore_punct, format_entry, _clean_term
+from .dictionary_parser import DictionaryEntry, parse_dictionary_entries, sort_key_ignore_punct, format_entry, _clean_term, RELATED_NAMES
 from .config import BASE_VERSION, FILE_PREFIX, FILE_EXTENSION, logger, ENTRY_PATTERN
 
 # Remembers which Discord message added which word (message id -> word), so editing the message can update the word.
@@ -401,6 +401,135 @@ class DictionaryManager:
                           pronunciation: Optional[str] = None, related: Optional[dict] = None) -> str:
         """One line for a plain entry, a hyphen block for anything richer."""
         return format_entry(term, sections, etymology, pronunciation, related)
+
+    def terms_for_message(self, message_id) -> List[str]:
+        """The word or words that a Discord message coined (empty if the message isn't linked to any)."""
+        mid = str(message_id)
+        names = []
+        added = (self.github.get_json_file(ENTRY_MESSAGES_FILE, {}) or {}).get(mid)
+        if added:
+            names.append(added)
+        links = (self.github.get_json_file("Message_Links.json", {}) or {}).get("words") or {}
+        names += [w for w, saved in links.items() if str(saved).split("/")[-1] == mid]
+        dates = (self.github.get_json_file("Word_Dates.json", {}) or {}).get("words") or {}
+        names += [w for w, info in dates.items() if str(info.get("message_id", "")).split("/")[-1] == mid]
+        if not names:
+            return []
+
+        content = self.get_dictionary_content(self.find_latest_version()) or ""
+        current = {e.term.lower(): e.term for e in parse_dictionary_entries(content)}
+        renames = None
+        found = []
+        for name in names:
+            key = name.strip().lower()
+            if key not in current:   # the word was renamed since: follow its renames, oldest first
+                if renames is None:
+                    renames = [re.search(r"renamed? '(.+)' to '(.+)'", c["commit"]["message"])
+                               for c in reversed(self.github.list_commits())]
+                for m in renames:
+                    if m and m.group(1).strip().lower() == key:
+                        key = m.group(2).strip().lower()
+            if key in current and current[key] not in found:
+                found.append(current[key])
+        return found
+
+    def add_to_entry(self, term: str, additions: List[dict]) -> str:
+        """Adds lines to an existing entry (from a reply, see parse_additions). It only ever adds: nothing already
+        in the entry is replaced or removed. Returns "" if it was saved, or the reason why not."""
+        latest_content = self.get_dictionary_content(self.find_latest_version())
+        if not latest_content or "-----DICTIONARY PROPER-----" not in latest_content:
+            return self.github.last_error or "The dictionary couldn't be read."
+        header_part, body_part = latest_content.split("-----DICTIONARY PROPER-----", 1)
+        lines = body_part.split('\n')
+        unit = next((u for u in self._parse_units(lines) if u[3].lower() == term.lower()), None)
+        if not unit:
+            return f"'{term}' isn't in the dictionary."
+        start, end = unit[1], unit[2]
+        inner = [l.strip() for l in lines[start:end + 1] if l.strip() and not re.match(r'^-{20,}$', l.strip())]
+
+        # Split the entry into its meanings (with their examples) and the labeled lines after them.
+        label_re = re.compile(r'^(?:-\s*)?(etymology|pronunciation|synonyms?|antonyms?|derived terms?|see also|notes)\s*:\s*(.*)$', re.IGNORECASE)
+        standard = {"et": "Etymology", "pr": "Pronunciation", "sy": "Synonyms", "an": "Antonyms", "de": "Derived Terms", "se": "See Also"}
+        meanings, labeled, other = [], {}, []
+        for line in inner:
+            m = label_re.match(line)
+            label = standard.get(m.group(1)[:2].lower()) if m else None
+            if label and label not in labeled:
+                labeled[label] = m.group(2).strip()
+            elif m or labeled or other:
+                other.append(line)          # notes and anything unusual is kept exactly as it is
+            else:
+                meanings.append(line)
+
+        def is_section(line):               # "word (n.) - ..."
+            return not line.startswith('- ') and not re.match(r'^\d+\.\s', line) and bool(re.match(ENTRY_PATTERN, line))
+
+        def is_meaning(line):
+            return is_section(line) or bool(re.match(r'^\d+\.\s', line))
+
+        if not meanings or not is_section(meanings[0]):
+            return "This entry has an unusual layout, so it has to be edited on the wiki."
+
+        def add_meaning(section_start, text):
+            """Adds a numbered meaning at the end of the part of speech that starts at this line."""
+            stop = next((i for i in range(section_start + 1, len(meanings)) if is_section(meanings[i])), len(meanings))
+            count = sum(is_meaning(l) for l in meanings[section_start:stop])
+            if count == 1:                  # it had one meaning, so that one becomes number 1
+                m = re.match(ENTRY_PATTERN, meanings[section_start])
+                if not re.match(r'^1\.\s', m.group(3)):
+                    meanings[section_start] = f"{m.group(1)} ({m.group(2)}) - 1. {m.group(3)}"
+            meanings.insert(stop, f"{count + 1}. {text}")
+
+        for a in additions:
+            kind, text = a["kind"], re.sub(r'\s+', ' ', a["text"]).strip()
+            sections = [i for i, l in enumerate(meanings) if is_section(l)]
+            if kind == "example":
+                starts = [i for i, l in enumerate(meanings) if is_meaning(l)]
+                n = a.get("number") or len(starts)
+                if not 1 <= n <= len(starts):
+                    return f"'{term}' has {len(starts)} meaning{'s' if len(starts) != 1 else ''}, so there is no meaning {n}."
+                stop = starts[n] if n < len(starts) else len(meanings)
+                if f"- Example: {text}" not in meanings:
+                    meanings.insert(stop, f"- Example: {text}")
+            elif kind == "meaning":
+                add_meaning(sections[-1], text)
+            elif kind == "pos":
+                same = next((i for i in sections if re.match(ENTRY_PATTERN, meanings[i]).group(2).lower() == a["pos"].lower()), None)
+                if same is not None:
+                    add_meaning(same, text)
+                else:
+                    word = re.match(ENTRY_PATTERN, meanings[0]).group(1)
+                    meanings.append(f"{word} ({a['pos']}) - {text}")
+            elif kind in ("Etymology", "Pronunciation"):
+                if labeled.get(kind):
+                    article = "an" if kind == "Etymology" else "a"
+                    return f"'{term}' already has {article} {kind.lower()}. To change it, edit the word on the wiki."
+                labeled[kind] = text
+            else:                           # Synonyms, Antonyms, Derived Terms, See Also
+                have = labeled.get(kind, "")
+                known = {w.strip().lower() for w in have.split(',')}
+                new = [w.strip() for w in text.split(',') if w.strip() and w.strip().lower() not in known]
+                labeled[kind] = ", ".join(x for x in [have] + new if x)
+
+        result = list(meanings)
+        result += [f"{k}: {labeled[k]}" for k in ("Etymology", "Pronunciation") if labeled.get(k)]
+        result += other
+        result += [f"{k}: {labeled[k]}" for k in RELATED_NAMES if labeled.get(k)]
+        if result == inner:
+            return "That is already in the entry."
+        if len(result) > 1:
+            result = ["-" * 45] + result + ["-" * 45]
+        lines[start:end + 1] = result
+
+        version = f"v{len(parse_dictionary_entries(latest_content))}"
+        timestamp = datetime.now(pytz.timezone('America/Chicago')).strftime("%B %d, %Y %I:%M %p CT")
+        new_content = self._update_header(header_part, version, timestamp) + "-----DICTIONARY PROPER-----" + '\n'.join(lines)
+        if self.github.create_or_update_file(self.get_filename(version), new_content,
+                                             f"Edit dictionary {version}: updated entry '{term}'"):
+            self._cache.clear()
+            logger.info(f"Added to entry '{term}' from a reply")
+            return ""
+        return self.github.last_error or "Saving to GitHub failed."
 
     def _update_header(self, header_part: str, new_version: str, timestamp: str) -> str:
         """Update the header with the new version and timestamp."""
