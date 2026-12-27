@@ -361,6 +361,42 @@ def parse_message_as_entry(content: str) -> Optional[DictionaryEntry]:
     )
 
 
+# ---------------------------------------------------------------------------
+# Adding to a word by replying to the message that coined it. Every line of the reply must be one of these,
+# so ordinary replies are never mistaken for an addition:
+#   Ex: a sentence          (Ex 2: goes under the 2nd meaning; plain Ex: goes under the last one)
+#   + another meaning       (v.) - a meaning as another part of speech
+#   Etymology: ...          Pronunciation: ...
+#   Syn: / Ant: / Derived: / See also:
+# ---------------------------------------------------------------------------
+def parse_additions(content: str) -> Optional[List[Dict]]:
+    """The additions in a reply, or None if any line is something else."""
+    out: List[Dict] = []
+    for line in (l.strip() for l in content.replace('\r', '').split('\n')):
+        if not line:
+            continue
+        m = re.match(r'^(?:-\s*)?(?:examples?|ex)\s*(\d+)?\s*:\s*(\S.*)$', line, re.IGNORECASE)
+        if m:
+            out.append({"kind": "example", "text": m.group(2), "number": int(m.group(1)) if m.group(1) else None}); continue
+        m = re.match(r'^\+\s+(.*[^\W\d_]{2}.*)$', line)
+        if m:
+            out.append({"kind": "meaning", "text": m.group(1)}); continue
+        m = re.match(r'^\(([^()]{1,20})\)\s*-\s*(\S.*)$', line)
+        if m:
+            out.append({"kind": "pos", "pos": standard_pos(m.group(1)), "text": m.group(2)}); continue
+        m = re.match(ETY_LINE, line, re.IGNORECASE)
+        if m and m.group(1).strip():
+            out.append({"kind": "Etymology", "text": m.group(1)}); continue
+        m = re.match(r'^(?:pronunciation|pron|pr):\s*(\S.*)$', line, re.IGNORECASE)
+        if m:
+            out.append({"kind": "Pronunciation", "text": "/" + m.group(1).strip().strip('/') + "/"}); continue
+        rel = read_related_line(line) if ':' in line else None
+        if rel and rel[1]:
+            out.append({"kind": rel[0], "text": rel[1]}); continue
+        return None
+    return out or None
+
+
 # Keep the old function names for compatibility
 def parse_dictionary_entries(content: str) -> List[DictionaryEntry]:
     return parse_dictionary_entries_conservative(content)
