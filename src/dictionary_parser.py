@@ -6,6 +6,7 @@
 # - src/discord_commands.py: calls count_dictionary_entries for !stats and related commands.
 # - src/dictionary_manager.py: likely uses DictionaryEntry, format_entry, and the term helpers to add and look up entries (not verified).
 import re
+from difflib import SequenceMatcher
 from typing import List, Optional, Dict
 from .config import ENTRY_PATTERN
 
@@ -112,7 +113,9 @@ def standard_pos(pos: str) -> str:
 #   [{"pos": "n.", "defs": [{"text": "...", "examples": ["...", "..."]}]}]
 # ---------------------------------------------------------------------------
 def format_entry(term: str, sections: List[Dict], etymology: Optional[str] = None,
-                 pronunciation: Optional[str] = None, related: Optional[Dict[str, str]] = None) -> str:
+                 pronunciation: Optional[str] = None, related: Optional[Dict[str, str]] = None,
+                 other: Optional[List[str]] = None) -> str:
+    """other = lines the bot doesn't understand (like "Notes: ..."), kept exactly as they are."""
     term = _one_line(term)
     secs = []
     for s in sections:
@@ -135,7 +138,7 @@ def format_entry(term: str, sections: List[Dict], etymology: Optional[str] = Non
 
     if (len(secs) == 1 and len(secs[0]["defs"]) == 1
             and not secs[0]["defs"][0]["examples"] and not etymology and not pron
-            and not any(related.values())):
+            and not any(related.values()) and not other):
         return f"{term} ({secs[0]['pos']}) - {secs[0]['defs'][0]['text']}"
 
     lines = [DIVIDER]
@@ -152,6 +155,7 @@ def format_entry(term: str, sections: List[Dict], etymology: Optional[str] = Non
         lines.append(f"Etymology: {etymology}")
     if pron:
         lines.append(f"Pronunciation: {pron}")
+    lines += other or []
     for label, words in related.items():
         if words:
             lines.append(f"{label}: {words}")
@@ -359,6 +363,153 @@ def parse_message_as_entry(content: str) -> Optional[DictionaryEntry]:
         sections=sections,
         related=related,
     )
+
+
+# ---------------------------------------------------------------------------
+# Editing the original message: keep what other people added
+#
+# Three versions of the word are compared:
+#   before  = the message as it was before the edit (None if the bot no longer remembers it)
+#   current = the entry in the dictionary now (may have additions from replies or fixes from the wiki)
+#   new     = the message after the edit
+# Whatever the poster changed wins. Whatever they didn't touch stays as it is in the dictionary now.
+# If "before" isn't known, the new message wins and everything extra in the dictionary is kept.
+# ---------------------------------------------------------------------------
+def parse_stored_entry(lines: List[str]) -> Optional[Dict]:
+    """Reads an entry as saved in the dictionary file. None if its layout is unusual."""
+    out = {"term": None, "sections": [], "etymology": "", "pronunciation": "", "related": {}, "other": []}
+    label_re = r'^(?:-\s*)?(etymology|pronunciation|synonyms?|antonyms?|derived terms?|see also)\s*:\s*(.*)$'
+    names = {"sy": "Synonyms", "an": "Antonyms", "de": "Derived Terms", "se": "See Also"}
+    sense, past_meanings = None, False
+    for line in (l.strip() for l in lines):
+        if not line or re.match(r'^-{20,}$', line):
+            continue
+        m = re.match(label_re, line, re.IGNORECASE)
+        if m:
+            key, value = m.group(1).lower(), m.group(2).strip()
+            if key in ("etymology", "pronunciation"):
+                out[key] = f"{out[key]} {value}".strip()
+            else:
+                label = names[key[:2]]
+                out["related"][label] = ", ".join(x for x in (out["related"].get(label), value) if x)
+            past_meanings = out["term"] is not None
+            continue
+        if past_meanings or re.match(r'^(?:-\s*)?notes\s*:', line, re.IGNORECASE):
+            out["other"].append(line)
+            continue
+        m = re.match(r'^-\s*Example:\s*(.*)$', line, re.IGNORECASE)
+        if m and sense is not None:
+            sense["examples"].append(m.group(1).strip())
+            continue
+        m = re.match(r'^\d+\.\s+(.+)$', line)
+        if m and out["sections"]:
+            sense = {"text": m.group(1).strip(), "examples": []}
+            out["sections"][-1]["defs"].append(sense)
+            continue
+        m = None if line.startswith('- ') else re.match(ENTRY_PATTERN, line)
+        if not m or (out["term"] and _clean_term(m.group(1)).lower() != out["term"].lower()):
+            return None
+        out["term"] = out["term"] or _clean_term(m.group(1))
+        sense = {"text": re.sub(r'^1\.\s+', '', m.group(3).strip()), "examples": []}
+        out["sections"].append({"pos": m.group(2).strip(), "defs": [sense]})
+    return out if out["term"] else None
+
+
+def _same(a: str, b: str) -> bool:
+    return _one_line(a).lower() == _one_line(b).lower()
+
+
+def _pick(before: Optional[str], current: str, new: str) -> str:
+    """One piece of text: the poster's version if they changed it, otherwise what the dictionary has now."""
+    if before is None:
+        return new or current
+    return current if _one_line(before) == _one_line(new) else new
+
+
+def _merge_list(before: Optional[List[str]], current: List[str], new: List[str], sentences: bool = False) -> List[str]:
+    """Example sentences or related words: the poster's own list, then anything other people added."""
+    def has(items, x):
+        return any(_same(x, y) for y in items)
+    if before is None:
+        # an extra sentence that is nearly the same as a new one is the old wording of it, so it isn't kept twice
+        def old_wording(c):
+            return sentences and any(SequenceMatcher(None, c.lower(), n.lower()).ratio() > 0.8 for n in new)
+        return new + [c for c in current if not has(new, c) and not old_wording(c)]
+    kept = [n for n in new if has(current, n) or not has(before, n)]      # someone else removed or reworded it: leave it out
+    return kept + [c for c in current if not has(before, c) and not has(kept, c)]
+
+
+def _pair_up(left: List[Dict], right: List[Dict], key: str) -> Dict[int, int]:
+    """Matches items of two lists: the same text first, then whatever is left over, in order."""
+    pairs, free = {}, list(range(len(right)))
+    for i, item in enumerate(left):
+        j = next((j for j in free if _same(item[key], right[j][key])), None)
+        if j is not None:
+            pairs[i] = j
+            free.remove(j)
+    for i in range(len(left)):
+        if i not in pairs and free:
+            pairs[i] = free.pop(0)
+    return pairs
+
+
+def _merge_items(before: Optional[List[Dict]], current: List[Dict], new: List[Dict], key: str, merge_one) -> List[Dict]:
+    """Merges a list of meanings, or a list of parts of speech."""
+    out = []
+    if before is None:
+        pairs = _pair_up(new, current, key)
+        for i, n in enumerate(new):
+            out.append(merge_one(None, current[pairs[i]], n) if i in pairs else n)
+        return out + [c for j, c in enumerate(current) if j not in pairs.values()]
+    to_new, to_current = _pair_up(before, new, key), _pair_up(before, current, key)
+    from_new = {j: i for i, j in to_new.items()}
+    for j, n in enumerate(new):
+        i = from_new.get(j)
+        if i is None:
+            out.append(n)                                             # the poster just added it
+        elif i in to_current:
+            out.append(merge_one(before[i], current[to_current[i]], n))
+        elif not _same(before[i][key], n[key]):
+            out.append(n)                                             # removed by someone else, but the poster rewrote it
+    return out + [c for j, c in enumerate(current) if j not in to_current.values()]   # added by other people
+
+
+def merge_edit(before: Optional[Dict], current: Dict, new: Dict) -> Dict:
+    """The entry to save after its original message was edited (see the explanation above)."""
+    def merge_sense(b, c, n):
+        return {"text": _pick(b and b["text"], c["text"], n["text"]),
+                "examples": _merge_list(b and b["examples"], c["examples"], n["examples"], sentences=True)}
+
+    def merge_section(b, c, n):
+        return {"pos": _pick(b and b["pos"], c["pos"], n["pos"]),
+                "defs": _merge_items(b and b["defs"], c["defs"], n["defs"], "text", merge_sense)}
+
+    def words(entry, label):
+        return [w.strip() for w in (entry["related"].get(label) or "").split(",") if w.strip()]
+
+    return {
+        "sections": _merge_items(before and before["sections"], current["sections"], new["sections"], "pos", merge_section),
+        "etymology": _pick(before and before["etymology"], current["etymology"], new["etymology"]),
+        "pronunciation": _pick(before and before["pronunciation"], current["pronunciation"], new["pronunciation"]),
+        "related": {label: ", ".join(_merge_list(before and words(before, label), words(current, label), words(new, label)))
+                    for label in RELATED_NAMES},
+        "other": current["other"],
+    }
+
+
+def message_model(entry: "DictionaryEntry") -> Dict:
+    """A parsed message in the same shape as parse_stored_entry, with labels and slashes written the standard way."""
+    pron = _one_line(entry.pronunciation or "").strip("/")
+    return {
+        "term": entry.term,
+        "sections": [{"pos": standard_pos(s["pos"]),
+                      "defs": [{"text": _one_line(d["text"]), "examples": [_one_line(x) for x in d["examples"] if _one_line(x)]}
+                               for d in s["defs"]]} for s in entry.sections],
+        "etymology": _one_line(entry.etymology or ""),
+        "pronunciation": f"/{pron}/" if pron else "",
+        "related": dict(entry.related),
+        "other": [],
+    }
 
 
 # ---------------------------------------------------------------------------
