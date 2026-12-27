@@ -194,6 +194,101 @@ class DictionaryCommands(commands.Cog):
             logger.error(f"!findmissing failed: {error}")
             await ctx.send(f"❌ The search failed: {error}")
 
+    @commands.command(name='findlinks')
+    @commands.has_permissions(manage_guild=True)
+    async def find_links(self, ctx: commands.Context):
+        """Admins only, meant to be run once. Finds the Discord message that coined each word posted since
+        Sep 1, 2025 that has no saved message yet, so its wiki page can link to it.
+
+        Saves Message_Links.json (word -> message id) to the dictionary repo. This is a separate file from
+        Entry_Messages.json on purpose: editing one of these old messages does NOT change the entry, so
+        fixes made since then can't be undone by accident. The earliest matching message wins.
+        Running it again keeps the links it already found and looks for the rest."""
+        import json
+        from .config import NUDGE_CHANNEL_ID
+        if ctx.channel.id != NUDGE_CHANNEL_ID:
+            await ctx.send("Run `!findlinks` in the dictionary channel, because that's the channel it reads.")
+            return
+        github = self.dict_manager.github
+        content = self.dict_manager.get_dictionary_content(self.dict_manager.find_latest_version())
+        if not content:
+            await ctx.send("❌ Couldn't read the dictionary, so the search didn't start.")
+            return
+        status = await ctx.send("🔎 Looking for each word's original message since Sep 2025…")
+
+        def plain(text):   # ignores punctuation, spaces and capital letters
+            return re.sub(r"[\W_]+", "", text).lower()
+
+        spelling_to_term, plain_to_terms = {}, {}
+        for e in parse_dictionary_entries(content):
+            for part in [e.term] + re.split(r"\s+/\s+", e.term):
+                if part.strip():
+                    spelling_to_term.setdefault(part.strip().lower(), e.term)
+                    if plain(part):
+                        plain_to_terms.setdefault(plain(part), set()).add(e.term)
+        # Words renamed later: the old name (as it was first posted) leads to the current one.
+        renamed = {}
+        for c in github.list_commits():
+            m = re.search(r"renamed? '(.+)' to '(.+)'", c["commit"]["message"])
+            if m:
+                renamed.setdefault(m.group(1).strip().lower(), m.group(2).strip().lower())
+
+        def find_term(word):
+            name = word.strip().lower()
+            for _ in range(20):   # a word can be renamed more than once
+                if name in spelling_to_term:
+                    return spelling_to_term[name]
+                if name not in renamed:
+                    break
+                name = renamed[name]
+            close = plain_to_terms.get(plain(name), set())
+            return next(iter(close)) if len(close) == 1 else None
+
+        old_dates = (github.get_json_file("Word_Dates.json", {}) or {}).get("words") or {}
+        linked = {t.lower() for t, info in old_dates.items() if info.get("message_id")}
+        linked |= {t.lower() for t in (github.get_json_file("Entry_Messages.json", {}) or {}).values()}
+        links = dict((github.get_json_file("Message_Links.json", {}) or {}).get("words") or {})
+        linked |= {t.lower() for t in links}
+        before = len(links)
+
+        count = 0
+        async for msg in ctx.channel.history(limit=None, oldest_first=True, after=datetime(2025, 9, 1, tzinfo=timezone.utc)):
+            count += 1
+            if count % 2000 == 0:
+                await status.edit(content=f"🔎 Looking for each word's original message… {count:,} messages so far.")
+            if msg.author.bot or not msg.content:
+                continue
+            parsed = parse_message_as_entry(msg.content)
+            term = find_term(parsed.term) if parsed else None
+            if term and term.lower() not in linked:
+                links[term] = str(msg.id)
+                linked.add(term.lower())
+
+        found = len(links) - before
+        all_terms = {e.term.lower() for e in parse_dictionary_entries(content)}
+        missing = len(all_terms - linked)
+        ok = True
+        if found:
+            out = {"note": "Made by !findlinks: the Discord message that coined each word, for the link on its wiki page. "
+                           "Editing these messages does not change the entry.",
+                   "channel_id": str(ctx.channel.id),
+                   "words": dict(sorted(links.items(), key=lambda kv: kv[0].lower()))}
+            ok = github.create_or_update_file("Message_Links.json", json.dumps(out, indent=1, ensure_ascii=False),
+                                              f"Find original messages for {found} words")
+        await status.edit(content=(
+            f"{'✅' if ok else '⚠️'} Read {count:,} messages since Sep 2025.\n"
+            f"• New links found: **{found}**\n"
+            f"• Words still without a link: **{missing}**"
+            + ("" if ok else "\nSaving to GitHub failed, so nothing was kept. Check the bot log.")))
+
+    @find_links.error
+    async def find_links_error(self, ctx: commands.Context, error):
+        if isinstance(error, commands.MissingPermissions):
+            await ctx.send("Only server admins (Manage Server permission) can run `!findlinks`.")
+        else:
+            logger.error(f"!findlinks failed: {error}")
+            await ctx.send(f"❌ The search failed: {error}")
+
     @commands.command(name='testmilestone')
     @commands.has_permissions(manage_guild=True)
     async def test_milestone(self, ctx: commands.Context):
