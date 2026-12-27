@@ -581,39 +581,27 @@ Statistics and data viz: https://cyclexicon.is-cool.dev/
 `!letterheatmap [-i]` - Letter frequency heatmap (all letters or -i for initial only)
 `!help` - Show this help message
 
-📝 **Entry Formats for Adding New Terms:**
+📝 **Add a word** (only the first line is required):
+```
+word (n.) - definition
+Ex: a sentence using it
++ a second meaning
+(v.) - a meaning as another part of speech
+Etym: where it came from
+Pron: /how it sounds/
+Syn: a synonym
+Ant: an antonym
+Derived: a word made from it
+See also: a related word
+```
+Each extra goes on its own line, and full names like `Etymology:` work too. `Ex:` belongs to the meaning above it.
 
-**Simple Entry:**
-`word (n) - definition`
+💬 **Add to a word that already exists:** reply to the message that coined it with any of those extra lines.
+• `Ex:` goes under the last meaning, or use `Ex 2:` for meaning 2.
+• `Etym:` and `Pron:` only work if the word has none yet.
+• ✅ means it was added. Nothing already there is changed or deleted.
 
-**With Pronunciation (always on its own line):**
-```
-word (adj) - definition
-Pronunciation: /pronunciation/
-```
-
-**Complex Entry with Etymology:**
-```
-Etymology: from Latin whatever
-word (v) - definition
-- Example: This is how you use it
-```
-(`Ety:`, `Etym:` or `Etymol:` work in place of `Etymology:`, and `Pron:` or `Pr:` in place of `Pronunciation:`.)
-**Related words:** `Syn:`, `Ant:`, `Derived:`, `See also:`
-
-**Add to a word:** reply to the message that coined it with one or more of these lines:
-`Ex: a sentence` - an example (`Ex 2:` puts it under meaning 2)
-`+ another meaning` - a new meaning
-`(v.) - a meaning` - a meaning as another part of speech
-`Syn: word` - a synonym (also `Ant:`, `Derived:`, `See also:`)
-`Etym: origin` or `Pron: /sound/` - only if it has none yet
-✅ means it was added. This never changes or deletes what's already there.
-
-**Undefined word storage:**
-```
-zoog: 
-dezoog: 
-```
+💭 **Words without a definition yet:** `zoog: word` saves one, and `dezoog: word` removes it.
 Join related zoogs with ` / `. `dezoog:` removes one piece, or the whole line if all are given."""
         await ctx.send(help_msg)
 
