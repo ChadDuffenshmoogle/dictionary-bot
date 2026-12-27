@@ -14,7 +14,7 @@ import pytz
 from datetime import datetime
 from typing import Optional, List
 from .github_api import GitHubAPI
-from .dictionary_parser import DictionaryEntry, parse_dictionary_entries, sort_key_ignore_punct, format_entry, _clean_term, RELATED_NAMES
+from .dictionary_parser import DictionaryEntry, parse_dictionary_entries, sort_key_ignore_punct, format_entry, _clean_term, RELATED_NAMES, parse_stored_entry, merge_edit
 from .config import BASE_VERSION, FILE_PREFIX, FILE_EXTENSION, logger, ENTRY_PATTERN
 
 # Remembers which Discord message added which word (message id -> word), so editing the message can update the word.
@@ -323,9 +323,12 @@ class DictionaryManager:
 
     def replace_entry(self, old_term: str, term: str, pos: str, definition: str,
                       pronunciation: Optional[str] = None, sections: Optional[List[dict]] = None,
-                      etymology: Optional[str] = None, related: Optional[dict] = None) -> bool:
+                      etymology: Optional[str] = None, related: Optional[dict] = None,
+                      new: Optional[dict] = None, before: Optional[dict] = None) -> bool:
         """Swaps the entry called old_term for an edited version (the word itself may change).
-        Saved as a new dictionary version, like adding a word."""
+        Saved as a new dictionary version, like adding a word.
+        With `new` (the edited message, see message_model), anything other people added to the entry is kept.
+        `before` is the message as it was before the edit, if the bot still remembers it."""
         latest = self.find_latest_version()
         latest_content = self.get_dictionary_content(latest)
         if not latest_content or "-----DICTIONARY PROPER-----" not in latest_content:
@@ -348,13 +351,22 @@ class DictionaryManager:
 
         # Take the old entry out (and one leftover blank line), then put the new one in its alphabetical place
         start, end = old_unit[1], old_unit[2]
+        other = None
+        if new:
+            current = parse_stored_entry(lines[start:end + 1])
+            if not current:
+                self.github.last_error = "This entry has an unusual layout, so it has to be edited on the wiki. Nothing was changed."
+                return False
+            merged = merge_edit(before, current, new)
+            sections, etymology, pronunciation = merged["sections"], merged["etymology"], merged["pronunciation"]
+            related, other = merged["related"], merged["other"]
         del lines[start:end + 1]
         if 0 < start < len(lines) and not lines[start].strip() and not lines[start - 1].strip():
             del lines[start]
 
         if sections is None:
             sections = [{"pos": pos, "defs": [{"text": definition, "example": ""}]}]
-        new_entry_text = self._format_new_entry(term, sections, etymology, pronunciation, related)
+        new_entry_text = format_entry(term, sections, etymology, pronunciation, related, other)
         new_body = self._sort_body(self._insert_entry_in_body('\n'.join(lines), term, new_entry_text))
         if new_body == body_part:
             logger.info(f"Entry '{old_term}' is already up to date, nothing to save.")
