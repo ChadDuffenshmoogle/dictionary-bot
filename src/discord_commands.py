@@ -600,6 +600,15 @@ word (v) - definition
 ```
 (`Ety:`, `Etym:` or `Etymol:` work in place of `Etymology:`, and `Pron:` or `Pr:` in place of `Pronunciation:`.)
 **Related words:** `Syn:`, `Ant:`, `Derived:`, `See also:`
+
+**Add to a word:** reply to the message that coined it with one or more of these lines:
+`Ex: a sentence` - an example (`Ex 2:` puts it under meaning 2)
+`+ another meaning` - a new meaning
+`(v.) - a meaning` - a meaning as another part of speech
+`Syn: word` - a synonym (also `Ant:`, `Derived:`, `See also:`)
+`Etym: origin` or `Pron: /sound/` - only if it has none yet
+✅ means it was added. This never changes or deletes what's already there.
+
 **Undefined word storage:**
 ```
 zoog: 
