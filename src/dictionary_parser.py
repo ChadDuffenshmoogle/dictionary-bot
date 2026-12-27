@@ -17,7 +17,35 @@ PROPER_MARK = "-----DICTIONARY PROPER-----"
 ETY_LINE = r'^(?:etymology|etymol|etym|ety)(?:\.\s*:?|\s*:)\s*(.*)$'
 META_PREFIXES = ('etymology:', 'etymol:', 'etymol.', 'etym:', 'etym.', 'ety:', 'ety.', 'ex:', 'example:', 'examples:', 'derived terms:',
                  'notes:', 'pronunciation:', 'pron:', 'pr:', 'synonym:', 'synonyms:', 'antonym:',
-                 'antonyms:', '- ')
+                 'antonyms:', 'see also:', '- ')
+
+# Lines that list related words. Each one can be typed many ways but is saved under one standard name.
+# After the name goes a colon, a period, or a dash ("Syn: x", "Syn. x", "Syn - x").
+RELATED_NAMES = {
+    'Synonyms': r'synonyms?|synon|syns?',
+    'Antonyms': r'antonyms?|anton|ants?|opps?',
+    'Derived Terms': r'derived[ -](?:terms?|words?|forms?)|derivatives?|derivs?|der|der\.?[ -]terms?|dts?',
+    'See Also': r'see[ -]also|s\.?a|cf|cross[ -]?references?|cross[ -]?refs?|x[ -]?refs?|related[ -](?:terms?|words?|entries)',
+}
+# Everyday words that only count when a colon comes right after them ("Opposite: x").
+RELATED_COLON_ONLY = {
+    'Synonyms': r'same as|same|aka|a\.k\.a\.?',
+    'Antonyms': r'opposites?(?: of)?',
+    'Derived Terms': r'derived',
+    'See Also': r'see|compare|related(?: to)?',
+}
+
+
+def read_related_line(line: str):
+    """("Synonyms", "x, y") for a line like "Syn: x, y", or None if the line isn't a list of related words."""
+    text = re.sub(r'^-\s+', '', line.strip())
+    for label in RELATED_NAMES:
+        m = (re.match(rf'^(?:{RELATED_NAMES[label]})(?:\s*\.?\s*:|\.(?=\s|$)|\s+[-\u2013\u2014](?=\s))\s*(.*)$', text, re.IGNORECASE)
+             or re.match(rf'^(?:{RELATED_COLON_ONLY[label]})\s*:\s*(.*)$', text, re.IGNORECASE))
+        if m:
+            return label, m.group(1).strip()
+    m = re.match(r'^(?:see also|cf)\s+([^\s(].*)$', text, re.IGNORECASE)   # "See also flarm" with nothing in between
+    return ('See Also', m.group(1).strip()) if m else None
 
 
 def sort_key_ignore_punct(s: str) -> str:
@@ -78,12 +106,13 @@ def standard_pos(pos: str) -> str:
 #       term (v.) - definition of the next part of speech
 #       Etymology: ...
 #       Pronunciation: /.../
+#       Synonyms: ...      (then Antonyms:, Derived Terms:, See Also:)
 #
 # `sections` is a list like:
 #   [{"pos": "n.", "defs": [{"text": "...", "examples": ["...", "..."]}]}]
 # ---------------------------------------------------------------------------
 def format_entry(term: str, sections: List[Dict], etymology: Optional[str] = None,
-                 pronunciation: Optional[str] = None) -> str:
+                 pronunciation: Optional[str] = None, related: Optional[Dict[str, str]] = None) -> str:
     term = _one_line(term)
     secs = []
     for s in sections:
@@ -102,9 +131,11 @@ def format_entry(term: str, sections: List[Dict], etymology: Optional[str] = Non
     pron = _one_line(pronunciation or "")
     if pron and not (pron.startswith('/') and pron.endswith('/')):
         pron = f"/{pron.strip('/')}/"
+    related = {label: _one_line((related or {}).get(label, "")) for label in RELATED_NAMES}
 
     if (len(secs) == 1 and len(secs[0]["defs"]) == 1
-            and not secs[0]["defs"][0]["examples"] and not etymology and not pron):
+            and not secs[0]["defs"][0]["examples"] and not etymology and not pron
+            and not any(related.values())):
         return f"{term} ({secs[0]['pos']}) - {secs[0]['defs'][0]['text']}"
 
     lines = [DIVIDER]
@@ -121,6 +152,9 @@ def format_entry(term: str, sections: List[Dict], etymology: Optional[str] = Non
         lines.append(f"Etymology: {etymology}")
     if pron:
         lines.append(f"Pronunciation: {pron}")
+    for label, words in related.items():
+        if words:
+            lines.append(f"{label}: {words}")
     lines.append(DIVIDER)
     return "\n".join(lines)
 
@@ -131,7 +165,7 @@ class DictionaryEntry:
                  examples: Optional[List[str]] = None, raw_content: Optional[str] = None,
                  pronunciation: Optional[str] = None, additional_info: Optional[List[str]] = None,
                  derived_terms: Optional[str] = None, original_block: Optional[str] = None,
-                 sections: Optional[List[Dict]] = None):
+                 sections: Optional[List[Dict]] = None, related: Optional[Dict[str, str]] = None):
         self.term = term
         self.pos = pos
         self.definition = definition
@@ -142,12 +176,13 @@ class DictionaryEntry:
         self.additional_info = additional_info or []
         self.derived_terms = derived_terms
         self.original_block = original_block
+        self.related = related or {}
         self.sections = sections or [{"pos": pos, "defs": [{"text": definition, "examples": []}]}]
 
     def to_string(self) -> str:
         if self.original_block:
             return self.original_block
-        return format_entry(self.term, self.sections, self.etymology, self.pronunciation)
+        return format_entry(self.term, self.sections, self.etymology, self.pronunciation, self.related)
 
 
 def _clean_term(raw_term: str) -> str:
@@ -229,6 +264,7 @@ def count_dictionary_entries(content: str) -> int:
 #   (v.) - a meaning as a different part of speech    (starts a new section)
 #   Etymology: where the word came from (Etymol:, Etym:, Ety: work too)
 #   Pron: /ipa/   (the ONLY way to give a pronunciation)
+#   Syn: / Ant: / Derived: / See also:   related words (all accepted spellings are in RELATED_NAMES above)
 #
 # Plain "word (pos) - definition" still works exactly as before.
 # ---------------------------------------------------------------------------
@@ -237,6 +273,8 @@ def parse_message_as_entry(content: str) -> Optional[DictionaryEntry]:
     term = None
     pronunciation = None
     etymology: List[str] = []
+    related: Dict[str, str] = {}
+    related_label = None
     sections: List[Dict] = []
     cur = None
     sense = None
@@ -249,6 +287,11 @@ def parse_message_as_entry(content: str) -> Optional[DictionaryEntry]:
         m = re.match(r'^(?:pronunciation|pron|pr):\s*(.*)$', line, re.IGNORECASE)   # Pr: works too
         if m:
             pronunciation = m.group(1).strip(); last = 'pron'; continue
+        rel = read_related_line(line)
+        if rel:
+            related_label, words = rel
+            related[related_label] = ", ".join(x for x in (related.get(related_label), words) if x)
+            last = 'related'; continue
         m = re.match(r'^(?:-\s*)?(?:examples?|ex):\s*(.*)$', line, re.IGNORECASE)
         if m:
             if sense is not None:
@@ -298,6 +341,8 @@ def parse_message_as_entry(content: str) -> Optional[DictionaryEntry]:
         # Anything else continues whatever came just before it.
         if last == 'ety' and etymology:
             etymology[-1] += " " + line
+        elif last == 'related':
+            related[related_label] = (related[related_label] + " " + re.sub(r'^-\s+', '', line)).strip()
         elif last == 'ex' and sense is not None and sense["examples"]:
             sense["examples"][-1] += " " + line
         elif sense is not None:
@@ -312,6 +357,7 @@ def parse_message_as_entry(content: str) -> Optional[DictionaryEntry]:
         etymology=_one_line(" ".join(etymology)) or None,
         pronunciation=pronunciation or None,
         sections=sections,
+        related=related,
     )
 
 
