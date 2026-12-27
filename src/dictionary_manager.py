@@ -68,7 +68,7 @@ class DictionaryManager:
     def add_entry(self, term: str, pos: str, definition: str, ety_lines: Optional[List[str]] = None, 
                   example_lines: Optional[List[str]] = None, pronunciation: Optional[str] = None, 
                   additional_info: Optional[List[str]] = None, sections: Optional[List[dict]] = None,
-                  etymology: Optional[str] = None) -> bool:
+                  etymology: Optional[str] = None, related: Optional[dict] = None) -> bool:
         """Adds a new entry by preserving all original formatting and adding entry in alphabetical order."""
         cdt = pytz.timezone('America/Chicago')
         now = datetime.now(cdt)
@@ -99,7 +99,7 @@ class DictionaryManager:
             sections = [{"pos": pos, "defs": [{"text": definition, "example": (example_lines or [""])[0]}]}]
         if etymology is None and ety_lines:
             etymology = " ".join(l.strip() for l in ety_lines if l.strip())
-        new_entry_text = self._format_new_entry(term, sections, etymology, pronunciation)
+        new_entry_text = self._format_new_entry(term, sections, etymology, pronunciation, related)
 
         # Split content at the dictionary proper boundary
         if "-----DICTIONARY PROPER-----" in latest_content:
@@ -323,7 +323,7 @@ class DictionaryManager:
 
     def replace_entry(self, old_term: str, term: str, pos: str, definition: str,
                       pronunciation: Optional[str] = None, sections: Optional[List[dict]] = None,
-                      etymology: Optional[str] = None) -> bool:
+                      etymology: Optional[str] = None, related: Optional[dict] = None) -> bool:
         """Swaps the entry called old_term for an edited version (the word itself may change).
         Saved as a new dictionary version, like adding a word."""
         latest = self.find_latest_version()
@@ -354,7 +354,7 @@ class DictionaryManager:
 
         if sections is None:
             sections = [{"pos": pos, "defs": [{"text": definition, "example": ""}]}]
-        new_entry_text = self._format_new_entry(term, sections, etymology, pronunciation)
+        new_entry_text = self._format_new_entry(term, sections, etymology, pronunciation, related)
         new_body = self._sort_body(self._insert_entry_in_body('\n'.join(lines), term, new_entry_text))
         if new_body == body_part:
             logger.info(f"Entry '{old_term}' is already up to date, nothing to save.")
@@ -398,9 +398,9 @@ class DictionaryManager:
         return success
 
     def _format_new_entry(self, term: str, sections: List[dict], etymology: Optional[str] = None,
-                          pronunciation: Optional[str] = None) -> str:
+                          pronunciation: Optional[str] = None, related: Optional[dict] = None) -> str:
         """One line for a plain entry, a hyphen block for anything richer."""
-        return format_entry(term, sections, etymology, pronunciation)
+        return format_entry(term, sections, etymology, pronunciation, related)
 
     def _update_header(self, header_part: str, new_version: str, timestamp: str) -> str:
         """Update the header with the new version and timestamp."""
@@ -438,7 +438,7 @@ class DictionaryManager:
                     
                     # Look for the main entry line
                     if (not block_term and inner_line and 
-                        not inner_line.startswith(('Etymology:', 'Ex:', 'Example:', '- ', 'Derived Terms:', 'Notes:', 'Pronunciation:')) and
+                        not inner_line.startswith(('Etymology:', 'Ex:', 'Example:', '- ', 'Derived Terms:', 'Synonyms:', 'Antonyms:', 'See Also:', 'Notes:', 'Pronunciation:')) and
                         not re.match(r'^\d+\.\s', inner_line)):
                         term = self._extract_term_from_line(inner_line)
                         if term:
