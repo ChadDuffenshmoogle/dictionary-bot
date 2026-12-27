@@ -42,6 +42,8 @@ def _one_line(text: str) -> str:
 # Different ways to type the same part of speech -> the one label that gets saved.
 # Periods, spaces, and capital letters don't matter here ("Adj", "adj." and "a." all become "adj.").
 # Labels that aren't in this list are saved exactly as typed.
+# Note: "idiom" is saved as "expr." on purpose. An idiom is one kind of expression (its meaning isn't literal),
+# so that small difference is lost when saving. To keep "idiom" as its own label, delete 'idiom': 'expr.' below.
 POS_LABELS = {
     'n': 'n.', 'noun': 'n.',
     'pn': 'p.n.', 'propn': 'p.n.', 'propernoun': 'p.n.',
