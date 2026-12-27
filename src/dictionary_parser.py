@@ -225,6 +225,7 @@ def count_dictionary_entries(content: str) -> int:
 #   word (n.) - first meaning                <- first line
 #   + another meaning of the same part of speech      (or "2. another meaning")
 #   Ex: an example sentence for the meaning just above it (use several Ex: lines for several examples)
+#   "A quoted sentence" on its own line also counts as an example
 #   (v.) - a meaning as a different part of speech    (starts a new section)
 #   Etymology: where the word came from (Etymol:, Etym:, Ety: work too)
 #   Pron: /ipa/   (the ONLY way to give a pronunciation)
@@ -282,6 +283,16 @@ def parse_message_as_entry(content: str) -> Optional[DictionaryEntry]:
         if m and cur is not None:
             sense = {"text": m.group(1).strip(), "examples": []}
             cur["defs"].append(sense); last = 'def'
+            continue
+
+        # A quoted sentence with no "Ex:" label is an example too, if the meaning above it has no example yet
+        # (or if the line starts with "- "). It gets saved as "- Example: ..." like all the others.
+        quoted = re.sub(r'^-\s*', '', line)
+        if (sense is not None and last in ('def', 'ex')
+                and re.match(r'^(?:["\u201c].|[\'\u2018].*[\'\u2019][.!?]?$)', quoted)
+                and (not sense["examples"] or line.startswith('-'))):
+            sense["examples"].append(quoted)
+            last = 'ex'
             continue
 
         # Anything else continues whatever came just before it.
