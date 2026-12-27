@@ -491,8 +491,11 @@ Statistics and data viz: https://cyclexicon.is-cool.dev/
 **Simple Entry:**
 `word (n) - definition`
 
-**With Pronunciation:**
-`word (adj) - /pronunciation/ definition`
+**With Pronunciation (always on its own line):**
+```
+word (adj) - definition
+Pronunciation: /pronunciation/
+```
 
 **Complex Entry with Etymology:**
 ```
