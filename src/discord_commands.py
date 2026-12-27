@@ -504,6 +504,7 @@ word (v) - definition
 - Example: This is how you use it
 ```
 (`Ety:`, `Etym:` or `Etymol:` work in place of `Etymology:`, and `Pron:` or `Pr:` in place of `Pronunciation:`.)
+**Related words:** `Syn:`, `Ant:`, `Derived:`, `See also:`
 **Undefined word storage:**
 ```
 zoog: 
