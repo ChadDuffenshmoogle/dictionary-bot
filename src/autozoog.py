@@ -72,7 +72,10 @@ def _near_real_word(w: str, text: str, custom: str = "", length: int = None, mem
 def _letters_after(so_far: str, text: str, memory: int) -> list:
     """Finds every place the last few letters appear in real words, and lists the letter after each one, so picking
     one at random copies real spelling. A line break as the "letter" means the word ends here.
-    If the letters never appear, it looks at fewer."""
+    If the letters never appear, it looks at fewer. With a memory of 0 it ignores the letters so far and just
+    draws from all real words, so common letters come up more."""
+    if memory == 0:
+        return random.choices(text, k=300)
     for size in range(min(memory, len(so_far)), 0, -1):
         found = re.findall(re.escape(so_far[-size:]) + r"(?=(.))", text, re.DOTALL)
         if found:
@@ -82,6 +85,8 @@ def _letters_after(so_far: str, text: str, memory: int) -> list:
 
 def _letters_before(so_far: str, text: str, memory: int) -> list:
     """Same as _letters_after, but backwards: the letters before the first few letters."""
+    if memory == 0:
+        return random.choices(text, k=300)
     for size in range(min(memory, len(so_far)), 0, -1):
         found = re.findall(r"(.)(?=" + re.escape(so_far[:size]) + ")", text, re.DOTALL)
         if found:
@@ -149,6 +154,8 @@ def autozoog_chain(word: str, custom: str = "", memory: int = MEMORY) -> str:
         # Longest match first. Near the start of the word, a real word that starts the same way is best.
         tries = [("\n" + word[:p + 1], p)] if p < memory else []
         tries += [(word[p - size:p + 1], size) for size in range(min(memory, p), 0, -1)]
+        if memory == 0:
+            tries = [(word[p], 0)]   # no overlap: any real word with this letter counts
         places, shared = set(), 0
         for run, size in tries:
             places = {m.start() + len(run) - 1 for m in re.finditer(f"(?={re.escape(run)})", text)}
