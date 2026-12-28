@@ -651,8 +651,9 @@ Join related zoogs with ` / `. `dezoog:` removes one piece, or the whole line if
                                + (", or change the options." if args else "."))
                 return
             chain = await asyncio.to_thread(autozoog_chain, word, letters, memory)   # which real words its letters came from
+            custom = bool(letters) or memory != 4   # a different length alone still counts as a normal one
             for wait in (2, 4, None):
-                saved = self.dict_manager.save_english_autozoog(word)
+                saved = self.dict_manager.save_english_autozoog(word, custom)
                 # 409/422 = the file changed at the same moment, so read it again and retry
                 if saved or wait is None or self.dict_manager.github.last_status not in (409, 422):
                     break
