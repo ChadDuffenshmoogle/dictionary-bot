@@ -623,14 +623,14 @@ Join related zoogs with ` / `. `dezoog:` removes one piece, or the whole line if
         """Admins only. Makes a new English autozoog, adds it to the Zoogliography, and sends it. Not listed in !help.
         !autozoog wheel - the word has to include those letters, anywhere in it
         !autozoog 9 - the word has to be exactly 9 letters long
-        !autozoog -2 - looks 2 letters back instead of 4 (1 to 6; lower is stranger, higher is closer to real words)
+        !autozoog -2 - looks 2 letters back instead of 4 (0 to 6; lower is stranger, higher is closer to real words)
         !autozoog wheel 9 -2 - all of them, in any order"""
         numbers = [a for a in args if re.fullmatch(r"[0-9]+", a)]
-        overlaps = [a for a in args if re.fullmatch(r"-[1-6]", a)]
+        overlaps = [a for a in args if re.fullmatch(r"-[0-6]", a)]
         others = [a.lower() for a in args if a not in numbers and a not in overlaps]
         if len(numbers) > 1 or len(overlaps) > 1 or len(others) > 1 or (others and not re.fullmatch(r"[a-z]{1,15}", others[0])):
             await ctx.send("❌ Use `!autozoog [letters] [length] [-overlap]`, like `!autozoog wheel 9 -3`. All are optional. "
-                           "The letters can only be A to Z, with no spaces, up to 15 of them. The overlap can be -1 to -6 (normally -4).")
+                           "The letters can only be A to Z, with no spaces, up to 15 of them. The overlap can be -0 to -6 (normally -4).")
             return
         letters = others[0] if others else ""
         length = int(numbers[0]) if numbers else None
@@ -698,7 +698,7 @@ Join related zoogs with ` / `. `dezoog:` removes one piece, or the whole line if
             if random.random() < 0.3:
                 parts.append(str(random.randint(7, 14)))
             if random.random() < 0.3:
-                parts.append(f"-{random.randint(2, 5)}")
+                parts.append(f"-{random.randint(0, 5)}")
             return " ".join(parts)
 
         if name == "wordcloud":
