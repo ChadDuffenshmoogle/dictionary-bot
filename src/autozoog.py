@@ -50,33 +50,58 @@ def _too_similar(w: str, e: str) -> bool:
     return abs(len(w) - len(e)) <= limit and _edit_distance(w, e) <= limit
 
 
-def _near_real_word(w: str, text: str) -> bool:
-    """True if w is a real word, part of one, has a real word of 5+ letters inside it, or is one letter away from one."""
+def _near_real_word(w: str, text: str, custom: str = "") -> bool:
+    """True if w is a real word, part of one, has a real word of 5+ letters inside it, or is one letter away from one.
+    A real word inside the custom letters is allowed, since the person asked for it."""
     if w in text:
         return True
-    if any(f"\n{w[i:j]}\n" in text for i in range(len(w)) for j in range(i + 5, len(w) + 1)):
+    inside = {w[i:j] for i in range(len(w)) for j in range(i + 5, len(w) + 1)}
+    if any(f"\n{part}\n" in text for part in inside if part not in custom):
         return True
     one_off = [w[:i] + "[a-z]?" + w[i + 1:] for i in range(len(w))]      # one letter changed or removed
     one_off += [w[:i] + "[a-z]" + w[i:] for i in range(len(w) + 1)]      # one letter added
     return re.search(r"\n(?:" + "|".join(one_off) + r")(?=\n)", text) is not None
 
 
-def make_english_autozoog(existing) -> str:
+def _next_letter(so_far: str, text: str) -> str:
+    """Finds every place the last few letters appear in real words, and copies the letter after a random one.
+    A line break as the "letter" means the word ends here. If the letters never appear, it looks at fewer."""
+    for size in range(min(MEMORY, len(so_far)), 0, -1):
+        found = re.findall(re.escape(so_far[-size:]) + r"(?=(.))", text, re.DOTALL)
+        if found:
+            return random.choice(found)
+    return "\n"
+
+
+def _letter_before(so_far: str, text: str) -> str:
+    """Same as _next_letter, but backwards: the letter before the first few letters."""
+    for size in range(min(MEMORY, len(so_far)), 0, -1):
+        found = re.findall(r"(.)(?=" + re.escape(so_far[:size]) + ")", text, re.DOTALL)
+        if found:
+            return random.choice(found)
+    return "\n"
+
+
+def make_english_autozoog(existing, custom: str = "") -> str:
     """Returns a new made-up word that looks like real English, or "" if none was found.
-    `existing` = every word it must stay clear of (the dictionary and the whole Zoogliography)."""
+    `existing` = every word it must stay clear of (the dictionary and the whole Zoogliography).
+    `custom` = lowercase letters the word must include, anywhere in it (optional)."""
     text = _load_real_words()
-    taken = {_plain(t) for t in existing} - {""}
+    taken = {t for t in map(_plain, existing) if t and t not in custom}
     for _ in range(300):
-        word = ""
-        while len(word) < 24:
-            # Find every place the last few letters appear in real words, and copy the letter after a random one.
-            # A line break as the next "letter" means the word ends here.
-            before = word[-MEMORY:] if len(word) >= MEMORY else "\n" + word
-            letter = random.choice(re.findall(re.escape(before) + r"(?=(.))", text, re.DOTALL))
-            if letter == "\n":
+        # The line breaks mark the start and end of the word. Without custom letters it grows from the start.
+        # With them, it grows to the right until the word ends, then to the left until the word starts.
+        word = custom or "\n"
+        while len(word) < 26:
+            word += _next_letter(word, text)
+            if word.endswith("\n"):
                 break
-            word += letter
-        if not 4 <= len(word) < 24 or _near_real_word(word, text):
+        while len(word) < 26 and not word.startswith("\n"):
+            word = _letter_before(word, text) + word
+        if not (word.startswith("\n") and word.endswith("\n")):
+            continue   # too long
+        word = word.strip("\n")
+        if not 4 <= len(word) < 24 or word == custom or _near_real_word(word, text, custom):
             continue
         if not any(_too_similar(word, e) for e in taken):
             return word
@@ -86,22 +111,32 @@ def make_english_autozoog(existing) -> str:
 def autozoog_chain(word: str) -> str:
     """One line showing where the word's letters came from, in the same Discord style as the website's Copy button:
     one real word for each group of letters (the first A to Z), joined with plus signs.
-    __underlined__ = the letters that matched, **bold** = the new letters taken from that word."""
+    __underlined__ = the letters that matched, **bold** = the new letters taken from that word.
+    [x] = a custom letter that no real word has next to those letters."""
     text = _load_real_words()
-    pieces = []  # each is [first letter, last letter, places in the text where the last letter matches]
+    pieces = []  # each is [first letter, last letter, places in the text where the last letter matches, letters shared with the piece before]
     for p in range(len(word)):
-        run = word[p - MEMORY:p + 1] if p >= MEMORY else "\n" + word[:p + 1]
-        places = {m.start() + len(run) - 1 for m in re.finditer(f"(?={re.escape(run)})", text)}
+        # Longest match first. Near the start of the word, a real word that starts the same way is best.
+        tries = [("\n" + word[:p + 1], p)] if p < MEMORY else []
+        tries += [(word[p - size:p + 1], size) for size in range(min(MEMORY, p), 0, -1)]
+        places, shared = set(), 0
+        for run, size in tries:
+            places = {m.start() + len(run) - 1 for m in re.finditer(f"(?={re.escape(run)})", text)}
+            if places:
+                shared = size
+                break
         # Same piece as long as at least one real word supplies the letters side by side
         carried_on = {i for i in places if i - 1 in pieces[-1][2]} if pieces else set()
         if carried_on:
-            pieces[-1][1:] = [p, carried_on]
+            pieces[-1][1:3] = [p, carried_on]
         else:
-            pieces.append([p, p, places])
+            pieces.append([p, p, places, shared])
 
     sources = []
-    for first, last, places in pieces:
-        shared = min(MEMORY, first)  # letters that overlap the piece before
+    for first, last, places, shared in pieces:
+        if not places:
+            sources.append(f"[{word[first]}]")
+            continue
         marked = f"__{word[first - shared:first]}**{word[first:last + 1]}**__"
         end = min(places) + 1
         start = end - (last + 1 - first + shared)
