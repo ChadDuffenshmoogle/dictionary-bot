@@ -643,11 +643,14 @@ Join related zoogs with ` / `. `dezoog:` removes one piece, or the whole line if
         else:
             await ctx.send(f"📚 **{word}**\n{chain}\n⚠️ It wasn't added to the Zoogliography: {self.dict_manager.zoog_error}")
 
-    def _random_command(self) -> str:
-        """Picks one of the harmless public commands and gives it random options. Commands that save or
-        change something (!autozoog, !nudge) and the admin/debug ones are left out on purpose."""
-        name = random.choice(["getversion", "stats", "random", "streak", "search", "wordcloud",
-                              "letterheatmap", "alphabarchart", "help"])
+    def _random_command(self, is_admin: bool) -> str:
+        """Picks a public command and gives it random options. !autozoog can come up too, but only when an
+        admin is asking. !nudge and the other admin/debug commands are left out on purpose."""
+        names = ["getversion", "stats", "random", "streak", "search", "wordcloud",
+                 "letterheatmap", "alphabarchart", "help"]
+        if is_admin:
+            names.append("autozoog")
+        name = random.choice(names)
         if name == "random":
             return random.choice(["!random", "!random zoog"])
         if name == "letterheatmap":
@@ -683,7 +686,9 @@ Join related zoogs with ` / `. `dezoog:` removes one piece, or the whole line if
     @commands.max_concurrency(1, wait=True)   # one at a time, since the charts are heavy
     async def roulette(self, ctx: commands.Context):
         """The bot types a random command with random options, then answers it itself. Not listed in !help."""
-        typed = await ctx.send(self._random_command())
+        typed = await ctx.send(self._random_command(is_admin=ctx.permissions.manage_guild))
+        # Run it as the person who asked, so the admin check looks at them and not at the bot
+        typed.author = ctx.author
         # The bot normally ignores its own messages, so hand this one to the command system directly
         await self.bot.invoke(await self.bot.get_context(typed))
 
