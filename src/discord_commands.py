@@ -662,11 +662,15 @@ Join related zoogs with ` / `. `dezoog:` removes one piece, or the whole line if
         # Search text comes from a random entry, so there is always something to find
         entries = self.dict_manager.get_all_entries(self.dict_manager.find_latest_version())
         entry = random.choice(entries) if entries else None
-        term_words = re.findall(r"[A-Za-z]{2,}", entry.term) if entry else []
-        word = random.choice(term_words or ["uni"])
-        size = random.randint(2, min(5, len(word)))
-        start = random.randint(0, len(word) - size)
-        piece = word[start:start + size].lower()   # a few letters in a row from that word
+
+        def fragment(text):
+            """2 to 5 letters in a row from a random word in the text, never the whole word."""
+            word = random.choice(re.findall(r"[A-Za-z]{3,}", text) or ["unicycle"])
+            size = random.randint(2, min(5, len(word) - 1))
+            start = random.randint(0, len(word) - size)
+            return word[start:start + size].lower()
+
+        piece = fragment(entry.term if entry else "")
 
         if name == "wordcloud":
             parts = ["!wordcloud"]
@@ -679,8 +683,7 @@ Join related zoogs with ` / `. `dezoog:` removes one piece, or the whole line if
 
         flag = random.choice(["", "-d ", "-a "])
         if flag and entry:
-            definition_words = re.findall(r"[A-Za-z]{4,}", entry.to_string().partition(" - ")[2])
-            piece = random.choice(definition_words or [piece]).lower()
+            piece = fragment(entry.to_string().partition(" - ")[2])
         return f"!search {flag}{piece}"
 
     @commands.command(name='roulette', hidden=True)
