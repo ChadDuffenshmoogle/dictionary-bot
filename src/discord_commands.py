@@ -647,7 +647,7 @@ Join related zoogs with ` / `. `dezoog:` removes one piece, or the whole line if
                 await ctx.send("❌ Every guess was too long or too close to an existing word. Try again"
                                + (", or change the letters or length." if args else "."))
                 return
-            chain = await asyncio.to_thread(autozoog_chain, word)   # which real words its letters came from
+            chain = await asyncio.to_thread(autozoog_chain, word, letters)   # which real words its letters came from
             for wait in (2, 4, None):
                 saved = self.dict_manager.save_english_autozoog(word)
                 # 409/422 = the file changed at the same moment, so read it again and retry
