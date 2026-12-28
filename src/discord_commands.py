@@ -619,17 +619,23 @@ Join related zoogs with ` / `. `dezoog:` removes one piece, or the whole line if
     @commands.command(name='autozoog', hidden=True)
     @commands.has_permissions(manage_guild=True)
     @commands.max_concurrency(1, wait=True)   # one at a time, so two people can't save over each other
-    async def new_autozoog(self, ctx: commands.Context):
-        """Admins only. Makes a new English autozoog, adds it to the Zoogliography, and sends it. Not listed in !help."""
+    async def new_autozoog(self, ctx: commands.Context, *, letters: str = ""):
+        """Admins only. Makes a new English autozoog, adds it to the Zoogliography, and sends it. Not listed in !help.
+        !autozoog wheel - the word has to include those letters, anywhere in it"""
+        letters = letters.strip().lower()
+        if letters and not re.fullmatch(r"[a-z]{1,15}", letters):
+            await ctx.send("❌ The custom part can only be letters A to Z, with no spaces, up to 15 of them.")
+            return
         async with ctx.typing():
             taken = self.dict_manager.autozoog_taken_words()
             if taken is None:
                 await ctx.send(f"❌ Couldn't make an autozoog: {self.dict_manager.zoog_error}")
                 return
             # in the background, so the bot can keep answering other messages meanwhile
-            word = await asyncio.to_thread(make_english_autozoog, taken)
+            word = await asyncio.to_thread(make_english_autozoog, taken, letters)
             if not word:
-                await ctx.send("❌ Every guess was too close to an existing word. Try again.")
+                await ctx.send("❌ Every guess was too long or too close to an existing word. Try again"
+                               + (f", or use something other than '{letters}'." if letters else "."))
                 return
             chain = await asyncio.to_thread(autozoog_chain, word)   # which real words its letters came from
             for wait in (2, 4, None):
@@ -656,7 +662,7 @@ Join related zoogs with ` / `. `dezoog:` removes one piece, or the whole line if
             return random.choice(["!random", "!random zoog"])
         if name == "letterheatmap":
             return random.choice(["!letterheatmap", "!letterheatmap -i"])
-        if name not in ("search", "wordcloud"):
+        if name not in ("search", "wordcloud", "autozoog"):
             return f"!{name}"
 
         # Search text comes from a random entry, so there is always something to find
@@ -671,6 +677,9 @@ Join related zoogs with ` / `. `dezoog:` removes one piece, or the whole line if
             return word[start:start + size].lower()
 
         piece = fragment(entry.term if entry else "")
+
+        if name == "autozoog":
+            return random.choice(["!autozoog", f"!autozoog {piece}"])
 
         if name == "wordcloud":
             parts = ["!wordcloud"]
