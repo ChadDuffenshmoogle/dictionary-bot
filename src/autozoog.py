@@ -13,7 +13,7 @@ from .config import GITHUB_OWNER, GITHUB_REPO, GITHUB_BRANCH
 
 WORDS_URL = (f"https://raw.githubusercontent.com/{GITHUB_OWNER}/{GITHUB_REPO}/{GITHUB_BRANCH}/"
              + requests.utils.quote("178,691 Scrabble Legal Words.txt"))
-MEMORY = 4  # how many letters back it looks when picking the next letter
+MEMORY = 4  # how many letters back it looks when picking the next letter, unless the command asks for another number
 
 _real_text = None  # every real word, lowercase, as one text with a line break around each word
 
@@ -51,12 +51,12 @@ def _too_similar(w: str, e: str) -> bool:
     return abs(len(w) - len(e)) <= limit and _edit_distance(w, e) <= limit
 
 
-def _near_real_word(w: str, text: str, custom: str = "", length: int = None) -> bool:
+def _near_real_word(w: str, text: str, custom: str = "", length: int = None, memory: int = MEMORY) -> bool:
     """True if w is a real word, part of one, has a real word of 5+ letters inside it, or is one letter away from one.
     Real words that come from the custom letters are allowed, since the person asked for them.
     The rule is looser for lengths where it would reject almost everything (only if a length was asked for):
-    4-5 letters just can't be a real word, and 16+ letters may have real words of up to 7 letters inside."""
-    if length and length <= 5:
+    4-5 letters (or up to one more than the memory) just can't be a real word, and 16+ letters may have real words of up to 7 letters inside."""
+    if length and length <= max(5, memory + 1):
         return f"\n{w}\n" in text
     if w in text:
         return True
@@ -69,32 +69,32 @@ def _near_real_word(w: str, text: str, custom: str = "", length: int = None) -> 
     return any(real != custom for real in re.findall(r"\n(" + "|".join(one_off) + r")(?=\n)", text))
 
 
-def _letters_after(so_far: str, text: str) -> list:
+def _letters_after(so_far: str, text: str, memory: int) -> list:
     """Finds every place the last few letters appear in real words, and lists the letter after each one, so picking
     one at random copies real spelling. A line break as the "letter" means the word ends here.
     If the letters never appear, it looks at fewer."""
-    for size in range(min(MEMORY, len(so_far)), 0, -1):
+    for size in range(min(memory, len(so_far)), 0, -1):
         found = re.findall(re.escape(so_far[-size:]) + r"(?=(.))", text, re.DOTALL)
         if found:
             return found
     return ["\n"]
 
 
-def _letters_before(so_far: str, text: str) -> list:
+def _letters_before(so_far: str, text: str, memory: int) -> list:
     """Same as _letters_after, but backwards: the letters before the first few letters."""
-    for size in range(min(MEMORY, len(so_far)), 0, -1):
+    for size in range(min(memory, len(so_far)), 0, -1):
         found = re.findall(r"(.)(?=" + re.escape(so_far[:size]) + ")", text, re.DOTALL)
         if found:
             return found
     return ["\n"]
 
 
-def _grow(word: str, options, add, text: str, count) -> str:
+def _grow(word: str, options, add, text: str, count, memory: int) -> str:
     """Adds letters to one side of the word until it ends there. With a count, it adds exactly that many
     letters and then ends. Returns "" if that isn't possible this time."""
     added = 0
     while len(word) < 26:
-        found = options(word, text)
+        found = options(word, text, memory)
         if count is not None:
             # skip early endings, and only accept an ending once enough letters are in
             found = [c for c in found if (c == "\n") == (added == count)]
@@ -108,11 +108,12 @@ def _grow(word: str, options, add, text: str, count) -> str:
     return ""
 
 
-def make_english_autozoog(existing, custom: str = "", length: int = None) -> str:
+def make_english_autozoog(existing, custom: str = "", length: int = None, memory: int = MEMORY) -> str:
     """Returns a new made-up word that looks like real English, or "" if none was found in about 20 seconds.
     `existing` = every word it must stay clear of (the dictionary and the whole Zoogliography).
     `custom` = lowercase letters the word must include, anywhere in it (optional).
-    `length` = exactly how many letters the word must have (optional)."""
+    `length` = exactly how many letters the word must have (optional).
+    `memory` = how many letters back it looks. Lower is stranger, higher is closer to real words."""
     text = _load_real_words()
     taken = {t for t in map(_plain, existing) if t and t not in custom}
     give_up = time.monotonic() + 20
@@ -123,18 +124,18 @@ def make_english_autozoog(existing, custom: str = "", length: int = None) -> str
         if length:
             left = random.randint(0, length - len(custom)) if custom else 0
             right = length - len(custom) - left
-        word = _grow(custom or "\n", _letters_after, lambda w, c: w + c, text, right)
+        word = _grow(custom or "\n", _letters_after, lambda w, c: w + c, text, right, memory)
         if word and custom:
-            word = _grow(word, _letters_before, lambda w, c: c + w, text, left)
+            word = _grow(word, _letters_before, lambda w, c: c + w, text, left, memory)
         word = word.strip("\n")
-        if not 4 <= len(word) < 24 or word == custom or _near_real_word(word, text, custom, length):
+        if not 4 <= len(word) < 24 or word == custom or _near_real_word(word, text, custom, length, memory):
             continue
         if not any(_too_similar(word, e) for e in taken):
             return word
     return ""
 
 
-def autozoog_chain(word: str, custom: str = "") -> str:
+def autozoog_chain(word: str, custom: str = "", memory: int = MEMORY) -> str:
     """One line showing where the word's letters came from, in the same Discord style as the website's Copy button:
     one real word for each group of letters (the first A to Z), joined with plus signs.
     __underlined__ = the letters that matched, **bold** = the new letters taken from that word.
@@ -146,8 +147,8 @@ def autozoog_chain(word: str, custom: str = "") -> str:
     pieces = []  # each is [first letter, last letter, places in the text where the last letter matches, letters shared with the piece before]
     for p in range(len(word)):
         # Longest match first. Near the start of the word, a real word that starts the same way is best.
-        tries = [("\n" + word[:p + 1], p)] if p < MEMORY else []
-        tries += [(word[p - size:p + 1], size) for size in range(min(MEMORY, p), 0, -1)]
+        tries = [("\n" + word[:p + 1], p)] if p < memory else []
+        tries += [(word[p - size:p + 1], size) for size in range(min(memory, p), 0, -1)]
         places, shared = set(), 0
         for run, size in tries:
             places = {m.start() + len(run) - 1 for m in re.finditer(f"(?={re.escape(run)})", text)}
