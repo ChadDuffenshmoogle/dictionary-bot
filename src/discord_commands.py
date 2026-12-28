@@ -646,11 +646,12 @@ Join related zoogs with ` / `. `dezoog:` removes one piece, or the whole line if
     def _random_command(self, is_admin: bool) -> str:
         """Picks a public command and gives it random options. !autozoog can come up too, but only when an
         admin is asking. !nudge and the other admin/debug commands are left out on purpose."""
-        names = ["getversion", "stats", "random", "streak", "search", "wordcloud",
-                 "letterheatmap", "alphabarchart", "help"]
+        # Bigger number = picked more often. The ones without options are rarer, since they always look the same.
+        chances = {"random": 4, "search": 4, "wordcloud": 4, "letterheatmap": 4,
+                   "getversion": 1, "stats": 1, "streak": 1, "alphabarchart": 1, "help": 1}
         if is_admin:
-            names.append("autozoog")
-        name = random.choice(names)
+            chances["autozoog"] = 2
+        name = random.choices(list(chances), weights=list(chances.values()))[0]
         if name == "random":
             return random.choice(["!random", "!random zoog"])
         if name == "letterheatmap":
