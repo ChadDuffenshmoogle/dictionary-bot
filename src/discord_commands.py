@@ -1,6 +1,7 @@
 # src/discord_commands.py
 # Discord commands cog: dictionary lookup, stats, charts, random entries/zoogs, streak, and help, backed by DictionaryManager.
 
+import asyncio
 import discord
 import os
 import random
@@ -9,6 +10,7 @@ import pytz
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 from discord.ext import commands
+from .autozoog import make_english_autozoog
 from .dictionary_parser import count_dictionary_entries, parse_dictionary_entries, parse_message_as_entry
 from wordcloud import WordCloud
 import matplotlib
@@ -613,6 +615,32 @@ Join related zoogs with ` / `. `dezoog:` removes one piece, or the whole line if
         state["enabled"] = not state.get("enabled", True)
         save_nudge_state(state)
         await ctx.send(f"🔔 Streak nudges are now {'ON' if state['enabled'] else 'OFF'}.")
+
+    @commands.command(name='autozoog', hidden=True)
+    @commands.has_permissions(manage_guild=True)
+    @commands.max_concurrency(1, wait=True)   # one at a time, so two people can't save over each other
+    async def new_autozoog(self, ctx: commands.Context):
+        """Admins only. Makes a new English autozoog, adds it to the Zoogliography, and sends it. Not listed in !help."""
+        async with ctx.typing():
+            taken = self.dict_manager.autozoog_taken_words()
+            if taken is None:
+                await ctx.send(f"❌ Couldn't make an autozoog: {self.dict_manager.zoog_error}")
+                return
+            # in the background, so the bot can keep answering other messages meanwhile
+            word = await asyncio.to_thread(make_english_autozoog, taken)
+            if not word:
+                await ctx.send("❌ Every guess was too close to an existing word. Try again.")
+                return
+            for wait in (2, 4, None):
+                saved = self.dict_manager.save_english_autozoog(word)
+                # 409/422 = the file changed at the same moment, so read it again and retry
+                if saved or wait is None or self.dict_manager.github.last_status not in (409, 422):
+                    break
+                await asyncio.sleep(wait)
+        if saved:
+            await ctx.send(f"🤖 New English autozoog: **{word}**")
+        else:
+            await ctx.send(f"🤖 New English autozoog: **{word}**\n⚠️ It wasn't added to the Zoogliography: {self.dict_manager.zoog_error}")
 
     @commands.command(name='debug')
     async def debug_bot(self, ctx: commands.Context):
