@@ -6,7 +6,7 @@
 # - src/config.py: settings and the logger.
 # - src/main.py: calls add_entry, add_to_zoogliography (zoog:), remove_from_zoogliography (dezoog:), and dezoog_coined_word (after a word is coined).
 # - src/discord_commands.py: calls get_zoogs (!random zoog), find_latest_version, get_all_entries, and autozoog_taken_words / save_english_autozoog (!autozoog).
-# - dictionary-versions/scripts/generate_stats.py: writes the Predicted Next Word, Predicted Nonsense Word, Predicted English Word and Rejected Predictions sections of Zoogliography.txt.
+# - dictionary-versions/scripts/generate_stats.py: writes the Predicted Next Word, Predicted Nonsense Word, Predicted English Word, Predicted Custom English Word and Rejected Predictions sections of Zoogliography.txt.
 
 import re
 import json
@@ -186,7 +186,7 @@ class DictionaryManager:
         
     def _remove_zoog_lines(self, existing: str, targets: set):
         """Goes through every section of Zoogliography.txt (the main list, Predicted Next Word,
-        Predicted Nonsense Word, Predicted English Word and Rejected Predictions) and removes anything that exactly matches
+        Predicted Nonsense Word, Predicted English Word, Predicted Custom English Word and Rejected Predictions) and removes anything that exactly matches
         one of `targets` (already lowercase). Returns (new file text, whether anything was removed)."""
         body = self._strip_zoog_header(existing)
         lines = body.split("\n")
@@ -324,26 +324,27 @@ class DictionaryManager:
         lines = [l.split(" | ")[0] for l in self._strip_zoog_header(zoogs).split("\n") if not l.startswith("---")]
         return [part for t in [e.term for e in entries] + lines for part in re.split(r"\s+/\s+", t)]
 
-    def save_english_autozoog(self, word: str) -> bool:
-        """Adds a word to the "Predicted English Word" section of Zoogliography.txt, kept A to Z.
+    def save_english_autozoog(self, word: str, custom: bool = False) -> bool:
+        """Adds a word to the "Predicted English Word" section of Zoogliography.txt, kept A to Z,
+        or to the "Predicted Custom English Word" section if it was made with custom letters or overlap.
         The commit says [skip ci] so the website isn't rebuilt (its Zoogliography reads the file directly)."""
         self.zoog_error = ""
         existing = self.github.get_file_content("Zoogliography.txt")
         if not existing:
             self.zoog_error = self.github.last_error or "`Zoogliography.txt` is empty."
             return False
-        marker = "--- Predicted English Word ---"
+        marker = "--- Predicted Custom English Word ---" if custom else "--- Predicted English Word ---"
         above, found, rest = self._strip_zoog_header(existing).partition(marker)
         if not found:
             self.zoog_error = f"`Zoogliography.txt` has no `{marker}` section."
             return False
-        next_section = rest.find("\n---")   # the rejected words (or the Seed line) come right after
+        next_section = rest.find("\n---")   # the next section (or the Seed line) comes right after
         below = rest[next_section:] if next_section != -1 else ""
         section = rest[:next_section] if next_section != -1 else rest
         words = sorted({l.strip() for l in section.split("\n") if l.strip()} | {word}, key=str.lower)
         new_content = (f"ZOOGLIOGRAPHY - {self._zoog_timestamp()}\n\n{above.lstrip()}{marker}\n"
                        + "\n".join(words) + "\n" + below)
-        if self.github.create_or_update_file("Zoogliography.txt", new_content, f"Add English autozoog: '{word}' [skip ci]"):
+        if self.github.create_or_update_file("Zoogliography.txt", new_content, f"Add {'custom ' if custom else ''}English autozoog: '{word}' [skip ci]"):
             logger.info(f"Added English autozoog: {word}")
             return True
         self.zoog_error = self.github.last_error
