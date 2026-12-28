@@ -643,6 +643,50 @@ Join related zoogs with ` / `. `dezoog:` removes one piece, or the whole line if
         else:
             await ctx.send(f"📚 **{word}**\n{chain}\n⚠️ It wasn't added to the Zoogliography: {self.dict_manager.zoog_error}")
 
+    def _random_command(self) -> str:
+        """Picks one of the harmless public commands and gives it random options. Commands that save or
+        change something (!autozoog, !nudge) and the admin/debug ones are left out on purpose."""
+        name = random.choice(["getversion", "stats", "random", "streak", "search", "wordcloud",
+                              "letterheatmap", "alphabarchart", "help"])
+        if name == "random":
+            return random.choice(["!random", "!random zoog"])
+        if name == "letterheatmap":
+            return random.choice(["!letterheatmap", "!letterheatmap -i"])
+        if name not in ("search", "wordcloud"):
+            return f"!{name}"
+
+        # Search text comes from a random entry, so there is always something to find
+        entries = self.dict_manager.get_all_entries(self.dict_manager.find_latest_version())
+        entry = random.choice(entries) if entries else None
+        term_words = re.findall(r"[A-Za-z]{2,}", entry.term) if entry else []
+        word = random.choice(term_words or ["uni"])
+        size = random.randint(2, min(5, len(word)))
+        start = random.randint(0, len(word) - size)
+        piece = word[start:start + size].lower()   # a few letters in a row from that word
+
+        if name == "wordcloud":
+            parts = ["!wordcloud"]
+            if random.random() < 0.5:
+                parts.append(piece)
+            parts.append(str(random.randint(10, 300)))
+            if random.random() < 0.3:
+                parts.append("-d")
+            return " ".join(parts)
+
+        flag = random.choice(["", "-d ", "-a "])
+        if flag and entry:
+            definition_words = re.findall(r"[A-Za-z]{4,}", entry.to_string().partition(" - ")[2])
+            piece = random.choice(definition_words or [piece]).lower()
+        return f"!search {flag}{piece}"
+
+    @commands.command(name='roulette', hidden=True)
+    @commands.max_concurrency(1, wait=True)   # one at a time, since the charts are heavy
+    async def roulette(self, ctx: commands.Context):
+        """The bot types a random command with random options, then answers it itself. Not listed in !help."""
+        typed = await ctx.send(self._random_command())
+        # The bot normally ignores its own messages, so hand this one to the command system directly
+        await self.bot.invoke(await self.bot.get_context(typed))
+
     @commands.command(name='debug')
     async def debug_bot(self, ctx: commands.Context):
         """Debug command to check bot connectivity and GitHub access."""
