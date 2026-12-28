@@ -619,12 +619,22 @@ Join related zoogs with ` / `. `dezoog:` removes one piece, or the whole line if
     @commands.command(name='autozoog', hidden=True)
     @commands.has_permissions(manage_guild=True)
     @commands.max_concurrency(1, wait=True)   # one at a time, so two people can't save over each other
-    async def new_autozoog(self, ctx: commands.Context, *, letters: str = ""):
+    async def new_autozoog(self, ctx: commands.Context, *args):
         """Admins only. Makes a new English autozoog, adds it to the Zoogliography, and sends it. Not listed in !help.
-        !autozoog wheel - the word has to include those letters, anywhere in it"""
-        letters = letters.strip().lower()
-        if letters and not re.fullmatch(r"[a-z]{1,15}", letters):
-            await ctx.send("❌ The custom part can only be letters A to Z, with no spaces, up to 15 of them.")
+        !autozoog wheel - the word has to include those letters, anywhere in it
+        !autozoog 9 - the word has to be exactly 9 letters long
+        !autozoog wheel 9 - both, in either order"""
+        numbers = [a for a in args if re.fullmatch(r"[0-9]+", a)]
+        others = [a.lower() for a in args if a not in numbers]
+        if len(numbers) > 1 or len(others) > 1 or (others and not re.fullmatch(r"[a-z]{1,15}", others[0])):
+            await ctx.send("❌ Use `!autozoog [letters] [length]`, like `!autozoog wheel 9`. Both are optional. "
+                           "The letters can only be A to Z, with no spaces, up to 15 of them.")
+            return
+        letters = others[0] if others else ""
+        length = int(numbers[0]) if numbers else None
+        shortest = max(4, len(letters) + 1)
+        if length is not None and not shortest <= length <= 23:
+            await ctx.send(f"❌ The length has to be from {shortest} to 23" + (f" with '{letters}' in the word." if letters else "."))
             return
         async with ctx.typing():
             taken = self.dict_manager.autozoog_taken_words()
@@ -632,10 +642,10 @@ Join related zoogs with ` / `. `dezoog:` removes one piece, or the whole line if
                 await ctx.send(f"❌ Couldn't make an autozoog: {self.dict_manager.zoog_error}")
                 return
             # in the background, so the bot can keep answering other messages meanwhile
-            word = await asyncio.to_thread(make_english_autozoog, taken, letters)
+            word = await asyncio.to_thread(make_english_autozoog, taken, letters, length)
             if not word:
                 await ctx.send("❌ Every guess was too long or too close to an existing word. Try again"
-                               + (f", or use something other than '{letters}'." if letters else "."))
+                               + (", or change the letters or length." if args else "."))
                 return
             chain = await asyncio.to_thread(autozoog_chain, word)   # which real words its letters came from
             for wait in (2, 4, None):
@@ -679,7 +689,12 @@ Join related zoogs with ` / `. `dezoog:` removes one piece, or the whole line if
         piece = fragment(entry.term if entry else "")
 
         if name == "autozoog":
-            return random.choice(["!autozoog", f"!autozoog {piece}"])
+            parts = ["!autozoog"]
+            if random.random() < 0.5:
+                parts.append(piece)
+            if random.random() < 0.3:
+                parts.append(str(random.randint(7, 14)))
+            return " ".join(parts)
 
         if name == "wordcloud":
             parts = ["!wordcloud"]
