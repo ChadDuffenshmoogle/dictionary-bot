@@ -7,6 +7,7 @@
 
 import random
 import re
+import time
 import requests
 from .config import GITHUB_OWNER, GITHUB_REPO, GITHUB_BRANCH
 
@@ -50,58 +51,83 @@ def _too_similar(w: str, e: str) -> bool:
     return abs(len(w) - len(e)) <= limit and _edit_distance(w, e) <= limit
 
 
-def _near_real_word(w: str, text: str, custom: str = "") -> bool:
+def _near_real_word(w: str, text: str, custom: str = "", length: int = None) -> bool:
     """True if w is a real word, part of one, has a real word of 5+ letters inside it, or is one letter away from one.
-    A real word inside the custom letters is allowed, since the person asked for it."""
+    Real words that come from the custom letters are allowed, since the person asked for them.
+    The rule is looser for lengths where it would reject almost everything (only if a length was asked for):
+    4-5 letters just can't be a real word, and 16+ letters may have real words of up to 7 letters inside."""
+    if length and length <= 5:
+        return f"\n{w}\n" in text
     if w in text:
         return True
-    inside = {w[i:j] for i in range(len(w)) for j in range(i + 5, len(w) + 1)}
+    smallest = 8 if length and length >= 16 else 5
+    inside = {w[i:j] for i in range(len(w)) for j in range(i + smallest, len(w) + 1)}
     if any(f"\n{part}\n" in text for part in inside if part not in custom):
         return True
     one_off = [w[:i] + "[a-z]?" + w[i + 1:] for i in range(len(w))]      # one letter changed or removed
     one_off += [w[:i] + "[a-z]" + w[i:] for i in range(len(w) + 1)]      # one letter added
-    return re.search(r"\n(?:" + "|".join(one_off) + r")(?=\n)", text) is not None
+    return any(real != custom for real in re.findall(r"\n(" + "|".join(one_off) + r")(?=\n)", text))
 
 
-def _next_letter(so_far: str, text: str) -> str:
-    """Finds every place the last few letters appear in real words, and copies the letter after a random one.
-    A line break as the "letter" means the word ends here. If the letters never appear, it looks at fewer."""
+def _letters_after(so_far: str, text: str) -> list:
+    """Finds every place the last few letters appear in real words, and lists the letter after each one, so picking
+    one at random copies real spelling. A line break as the "letter" means the word ends here.
+    If the letters never appear, it looks at fewer."""
     for size in range(min(MEMORY, len(so_far)), 0, -1):
         found = re.findall(re.escape(so_far[-size:]) + r"(?=(.))", text, re.DOTALL)
         if found:
-            return random.choice(found)
-    return "\n"
+            return found
+    return ["\n"]
 
 
-def _letter_before(so_far: str, text: str) -> str:
-    """Same as _next_letter, but backwards: the letter before the first few letters."""
+def _letters_before(so_far: str, text: str) -> list:
+    """Same as _letters_after, but backwards: the letters before the first few letters."""
     for size in range(min(MEMORY, len(so_far)), 0, -1):
         found = re.findall(r"(.)(?=" + re.escape(so_far[:size]) + ")", text, re.DOTALL)
         if found:
-            return random.choice(found)
-    return "\n"
+            return found
+    return ["\n"]
 
 
-def make_english_autozoog(existing, custom: str = "") -> str:
-    """Returns a new made-up word that looks like real English, or "" if none was found.
+def _grow(word: str, options, add, text: str, count) -> str:
+    """Adds letters to one side of the word until it ends there. With a count, it adds exactly that many
+    letters and then ends. Returns "" if that isn't possible this time."""
+    added = 0
+    while len(word) < 26:
+        found = options(word, text)
+        if count is not None:
+            # skip early endings, and only accept an ending once enough letters are in
+            found = [c for c in found if (c == "\n") == (added == count)]
+            if not found:
+                return ""
+        letter = random.choice(found)
+        word = add(word, letter)
+        if letter == "\n":
+            return word
+        added += 1
+    return ""
+
+
+def make_english_autozoog(existing, custom: str = "", length: int = None) -> str:
+    """Returns a new made-up word that looks like real English, or "" if none was found in about 20 seconds.
     `existing` = every word it must stay clear of (the dictionary and the whole Zoogliography).
-    `custom` = lowercase letters the word must include, anywhere in it (optional)."""
+    `custom` = lowercase letters the word must include, anywhere in it (optional).
+    `length` = exactly how many letters the word must have (optional)."""
     text = _load_real_words()
     taken = {t for t in map(_plain, existing) if t and t not in custom}
-    for _ in range(300):
+    give_up = time.monotonic() + 20
+    while time.monotonic() < give_up:
         # The line breaks mark the start and end of the word. Without custom letters it grows from the start.
         # With them, it grows to the right until the word ends, then to the left until the word starts.
-        word = custom or "\n"
-        while len(word) < 26:
-            word += _next_letter(word, text)
-            if word.endswith("\n"):
-                break
-        while len(word) < 26 and not word.startswith("\n"):
-            word = _letter_before(word, text) + word
-        if not (word.startswith("\n") and word.endswith("\n")):
-            continue   # too long
+        right = left = None
+        if length:
+            left = random.randint(0, length - len(custom)) if custom else 0
+            right = length - len(custom) - left
+        word = _grow(custom or "\n", _letters_after, lambda w, c: w + c, text, right)
+        if word and custom:
+            word = _grow(word, _letters_before, lambda w, c: c + w, text, left)
         word = word.strip("\n")
-        if not 4 <= len(word) < 24 or word == custom or _near_real_word(word, text, custom):
+        if not 4 <= len(word) < 24 or word == custom or _near_real_word(word, text, custom, length):
             continue
         if not any(_too_similar(word, e) for e in taken):
             return word
