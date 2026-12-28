@@ -623,15 +623,18 @@ Join related zoogs with ` / `. `dezoog:` removes one piece, or the whole line if
         """Admins only. Makes a new English autozoog, adds it to the Zoogliography, and sends it. Not listed in !help.
         !autozoog wheel - the word has to include those letters, anywhere in it
         !autozoog 9 - the word has to be exactly 9 letters long
-        !autozoog wheel 9 - both, in either order"""
+        !autozoog -2 - looks 2 letters back instead of 4 (1 to 6; lower is stranger, higher is closer to real words)
+        !autozoog wheel 9 -2 - all of them, in any order"""
         numbers = [a for a in args if re.fullmatch(r"[0-9]+", a)]
-        others = [a.lower() for a in args if a not in numbers]
-        if len(numbers) > 1 or len(others) > 1 or (others and not re.fullmatch(r"[a-z]{1,15}", others[0])):
-            await ctx.send("❌ Use `!autozoog [letters] [length]`, like `!autozoog wheel 9`. Both are optional. "
-                           "The letters can only be A to Z, with no spaces, up to 15 of them.")
+        overlaps = [a for a in args if re.fullmatch(r"-[1-6]", a)]
+        others = [a.lower() for a in args if a not in numbers and a not in overlaps]
+        if len(numbers) > 1 or len(overlaps) > 1 or len(others) > 1 or (others and not re.fullmatch(r"[a-z]{1,15}", others[0])):
+            await ctx.send("❌ Use `!autozoog [letters] [length] [-overlap]`, like `!autozoog wheel 9 -3`. All are optional. "
+                           "The letters can only be A to Z, with no spaces, up to 15 of them. The overlap can be -1 to -6 (normally -4).")
             return
         letters = others[0] if others else ""
         length = int(numbers[0]) if numbers else None
+        memory = int(overlaps[0][1:]) if overlaps else 4
         shortest = max(4, len(letters) + 1)
         if length is not None and not shortest <= length <= 23:
             await ctx.send(f"❌ The length has to be from {shortest} to 23" + (f" with '{letters}' in the word." if letters else "."))
@@ -642,12 +645,12 @@ Join related zoogs with ` / `. `dezoog:` removes one piece, or the whole line if
                 await ctx.send(f"❌ Couldn't make an autozoog: {self.dict_manager.zoog_error}")
                 return
             # in the background, so the bot can keep answering other messages meanwhile
-            word = await asyncio.to_thread(make_english_autozoog, taken, letters, length)
+            word = await asyncio.to_thread(make_english_autozoog, taken, letters, length, memory)
             if not word:
                 await ctx.send("❌ Every guess was too long or too close to an existing word. Try again"
-                               + (", or change the letters or length." if args else "."))
+                               + (", or change the options." if args else "."))
                 return
-            chain = await asyncio.to_thread(autozoog_chain, word, letters)   # which real words its letters came from
+            chain = await asyncio.to_thread(autozoog_chain, word, letters, memory)   # which real words its letters came from
             for wait in (2, 4, None):
                 saved = self.dict_manager.save_english_autozoog(word)
                 # 409/422 = the file changed at the same moment, so read it again and retry
@@ -694,6 +697,8 @@ Join related zoogs with ` / `. `dezoog:` removes one piece, or the whole line if
                 parts.append(piece)
             if random.random() < 0.3:
                 parts.append(str(random.randint(7, 14)))
+            if random.random() < 0.3:
+                parts.append(f"-{random.randint(2, 5)}")
             return " ".join(parts)
 
         if name == "wordcloud":
