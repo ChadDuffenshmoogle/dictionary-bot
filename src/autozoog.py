@@ -134,12 +134,15 @@ def make_english_autozoog(existing, custom: str = "", length: int = None) -> str
     return ""
 
 
-def autozoog_chain(word: str) -> str:
+def autozoog_chain(word: str, custom: str = "") -> str:
     """One line showing where the word's letters came from, in the same Discord style as the website's Copy button:
     one real word for each group of letters (the first A to Z), joined with plus signs.
     __underlined__ = the letters that matched, **bold** = the new letters taken from that word.
-    [x] = a custom letter that no real word has next to those letters."""
+    [x] = a custom letter that no real word has next to those letters.
+    If the custom letters are a real word themselves, that word is only shown when no other word has the letters."""
     text = _load_real_words()
+    at = text.find(f"\n{custom}\n") if custom else -1
+    custom_places = set(range(at + 1, at + 1 + len(custom))) if at != -1 else set()
     pieces = []  # each is [first letter, last letter, places in the text where the last letter matches, letters shared with the piece before]
     for p in range(len(word)):
         # Longest match first. Near the start of the word, a real word that starts the same way is best.
@@ -149,6 +152,7 @@ def autozoog_chain(word: str) -> str:
         for run, size in tries:
             places = {m.start() + len(run) - 1 for m in re.finditer(f"(?={re.escape(run)})", text)}
             if places:
+                places = places - custom_places or places   # keep the custom word itself only if it's all there is
                 shared = size
                 break
         # Same piece as long as at least one real word supplies the letters side by side
