@@ -10,7 +10,7 @@ import pytz
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 from discord.ext import commands
-from .autozoog import make_english_autozoog
+from .autozoog import make_english_autozoog, autozoog_chain
 from .dictionary_parser import count_dictionary_entries, parse_dictionary_entries, parse_message_as_entry
 from wordcloud import WordCloud
 import matplotlib
@@ -631,6 +631,7 @@ Join related zoogs with ` / `. `dezoog:` removes one piece, or the whole line if
             if not word:
                 await ctx.send("❌ Every guess was too close to an existing word. Try again.")
                 return
+            chain = await asyncio.to_thread(autozoog_chain, word)   # which real words its letters came from
             for wait in (2, 4, None):
                 saved = self.dict_manager.save_english_autozoog(word)
                 # 409/422 = the file changed at the same moment, so read it again and retry
@@ -638,9 +639,9 @@ Join related zoogs with ` / `. `dezoog:` removes one piece, or the whole line if
                     break
                 await asyncio.sleep(wait)
         if saved:
-            await ctx.send(f"🤖 New English autozoog: **{word}**")
+            await ctx.send(f"📚 **{word}**\n{chain}")
         else:
-            await ctx.send(f"🤖 New English autozoog: **{word}**\n⚠️ It wasn't added to the Zoogliography: {self.dict_manager.zoog_error}")
+            await ctx.send(f"📚 **{word}**\n{chain}\n⚠️ It wasn't added to the Zoogliography: {self.dict_manager.zoog_error}")
 
     @commands.command(name='debug')
     async def debug_bot(self, ctx: commands.Context):
