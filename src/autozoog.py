@@ -81,3 +81,31 @@ def make_english_autozoog(existing) -> str:
         if not any(_too_similar(word, e) for e in taken):
             return word
     return ""
+
+
+def autozoog_chain(word: str) -> str:
+    """One line showing where the word's letters came from, in the same Discord style as the website's Copy button:
+    one real word for each group of letters (the first A to Z), joined with plus signs.
+    __underlined__ = the letters that matched, **bold** = the new letters taken from that word."""
+    text = _load_real_words()
+    pieces = []  # each is [first letter, last letter, places in the text where the last letter matches]
+    for p in range(len(word)):
+        run = word[p - MEMORY:p + 1] if p >= MEMORY else "\n" + word[:p + 1]
+        places = {m.start() + len(run) - 1 for m in re.finditer(f"(?={re.escape(run)})", text)}
+        # Same piece as long as at least one real word supplies the letters side by side
+        carried_on = {i for i in places if i - 1 in pieces[-1][2]} if pieces else set()
+        if carried_on:
+            pieces[-1][1:] = [p, carried_on]
+        else:
+            pieces.append([p, p, places])
+
+    sources = []
+    for first, last, places in pieces:
+        shared = min(MEMORY, first)  # letters that overlap the piece before
+        marked = f"__{word[first - shared:first]}**{word[first:last + 1]}**__"
+        end = min(places) + 1
+        start = end - (last + 1 - first + shared)
+        before = text[text.rfind("\n", 0, start) + 1:start]
+        after = text[end:text.find("\n", end)]
+        sources.append(before + marked + after)
+    return " + ".join(sources)
