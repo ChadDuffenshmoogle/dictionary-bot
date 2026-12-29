@@ -142,7 +142,7 @@ HOLIDAY_STATUSES = {
     (9, 6): 'Happy National Read a Book Day!',
     (10, 16): 'Happy National Dictionary Day!',
 }
-CATEGORY_WEIGHTS = {'common': 79, 'infrequent': 20, 'rare': 1}
+CATEGORY_WEIGHTS = {'common': 75, 'infrequent': 20, 'rare': 5}
 
 NUDGE_MESSAGES = {
     'common': [
