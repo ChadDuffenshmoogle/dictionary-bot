@@ -27,6 +27,12 @@ FILE_EXTENSION = ".txt"
 # Regex Pattern
 ENTRY_PATTERN = r'^(.+?) \((.+?)\) - (.+)$'
 
+# People who can use the bot's admin commands without having Manage Server (Discord user ids).
+# This only counts for this bot's commands. It gives them no powers in the server itself.
+EXTRA_ADMIN_IDS = {
+    391344405484929024,  # Jerry
+}
+
 # Streak Nudge Configuration
 NUDGE_CHANNEL_ID = 1230001194785701939 #Unicyclist dictionary channel id
 NUDGE_STATE_FILE = "nudge_state.json"  # saved in the GitHub repo so it survives restarts
