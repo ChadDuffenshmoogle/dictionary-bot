@@ -12,7 +12,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      
+        with:
+          fetch-depth: 0  # the whole history, so the update note can compare with the version before this push
+
+      # Writes src/update_note.txt, which the bot shows as its status. A problem here never stops the deploy.
+      - run: python3 scripts/update_note.py
+        continue-on-error: true
+        env:
+          BEFORE: ${{ github.event.before }}
+
       - uses: superfly/flyctl-actions/setup-flyctl@v1
         
       - run: flyctl deploy --remote-only
