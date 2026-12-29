@@ -645,26 +645,38 @@ Join related zoogs with ` / `. `dezoog:` removes one piece, or the whole line if
     @commands.max_concurrency(1, wait=True)   # one at a time, so two people can't save over each other
     async def new_autozoog(self, ctx: commands.Context, *args):
         """Admins only. Makes a new autozoog, adds it to the Zoogliography, and sends it. Not listed in !help.
-        There are two kinds, named by where the spelling comes from:
+        There are three kinds, named by where the spelling comes from:
         !autozoog unicyclist - learns it from the dictionary (plain !autozoog does the same)
         !autozoog english - learns it from real English words
-        Each kind has a list in the Zoogliography, plus a custom list for words made with custom letters or overlap.
+        !autozoog zoog - learns it from every zoog except metazoogs (the result is a metazoog)
+        !autozoog zoog authentic rejected - only from those categories: authentic, unicyclist, custom-unicyclist,
+            english, custom-english, custom (both custom ones), rejected, meta
+        Unicyclist and English each have a list in the Zoogliography, plus a custom list for words made with custom
+        letters or overlap. Metazoogs have one list.
         !autozoog wheel - the word has to include those letters, anywhere in it
         !autozoog 9 - the word has to be exactly 9 letters long
         !autozoog -2 - looks 2 letters back instead of 4 (0 to 6; lower is stranger, higher is closer to real words)
-        !autozoog wheel 9 -2 - all of them, in any order (with either kind)"""
-        kinds = [a.lower() for a in args if a.lower() in KINDS]
-        args = [a for a in args if a.lower() not in KINDS]
+        !autozoog wheel 9 -2 - all of them, in any order (with any kind). A kind's name can still be the letters: !autozoog unicyclist zoog"""
+        args = [a.lower() for a in args]
+        kind = next((a for a in args if a in KINDS), None)   # the first one is the kind; any later one is a category or letters
+        if kind:
+            args.remove(kind)
+        kind = kind or "unicyclist"
+        categories = []
+        if kind == "zoog":
+            groups = {**{name: [name] for name in self.dict_manager.ZOOG_CATEGORIES}, "custom": ["custom-unicyclist", "custom-english"]}
+            categories = [name for a in args if a in groups for name in groups[a]]
+            args = [a for a in args if a not in groups]
         numbers = [a for a in args if re.fullmatch(r"[0-9]+", a)]
         overlaps = [a for a in args if re.fullmatch(r"-[0-6]", a)]
-        others = [a.lower() for a in args if a not in numbers and a not in overlaps]
-        if len(kinds) > 1 or len(numbers) > 1 or len(overlaps) > 1 or len(others) > 1 or (others and not re.fullmatch(r"[a-z]{1,15}", others[0])):
-            await ctx.send("❌ Use `!autozoog [unicyclist or english] [letters] [length] [-overlap]`, like `!autozoog english wheel 9 -3`. All are optional. "
-                           "The letters can only be A to Z, with no spaces, up to 15 of them. The overlap can be -0 to -6 (normally -4).")
+        others = [a for a in args if a not in numbers and a not in overlaps]
+        if len(numbers) > 1 or len(overlaps) > 1 or len(others) > 1 or (others and not re.fullmatch(r"[a-z]{1,15}", others[0])):
+            await ctx.send("❌ Use `!autozoog [unicyclist, english or zoog] [letters] [length] [-overlap]`, like `!autozoog english wheel 9 -3`. All are optional. "
+                           "The letters can only be A to Z, with no spaces, up to 15 of them. The overlap can be -0 to -6 (normally -4).\n"
+                           "After `zoog` you can pick which zoogs to use: authentic, unicyclist, custom-unicyclist, english, custom-english, custom, rejected, meta.")
             return
         letters = others[0] if others else ""
         length = int(numbers[0]) if numbers else None
-        kind = kinds[0] if kinds else "unicyclist"
         memory = int(overlaps[0][1:]) if overlaps else MEMORY
         shortest = max(4, len(letters) + 1)
         if length is not None and not shortest <= length <= 23:
@@ -675,7 +687,13 @@ Join related zoogs with ` / `. `dezoog:` removes one piece, or the whole line if
             if words is None:
                 await ctx.send(f"❌ Couldn't make an autozoog: {self.dict_manager.zoog_error}")
                 return
-            spellings, taken = words
+            spellings, taken, zoogs = words
+            if kind == "zoog":
+                chosen = categories or [name for name in zoogs if name != "meta"]
+                spellings = list(dict.fromkeys(z for name in zoogs if name in chosen for z in zoogs[name]))
+                if not spellings:
+                    await ctx.send("❌ There are no zoogs in that category yet.")
+                    return
             entries_text = None if kind == "english" else dictionary_text(spellings)
             # in the background, so the bot can keep answering other messages meanwhile
             word = await asyncio.to_thread(make_autozoog, taken, letters, length, memory, entries_text)
@@ -736,7 +754,9 @@ Join related zoogs with ` / `. `dezoog:` removes one piece, or the whole line if
         piece = fragment(entry.term if entry else "")
 
         if name == "autozoog":
-            parts = ["!autozoog", random.choice(["unicyclist", "english"])]
+            parts = ["!autozoog", random.choice(["unicyclist", "english", "zoog"])]
+            if parts[1] == "zoog" and random.random() < 0.5:
+                parts.append(random.choice(["authentic", "unicyclist", "english", "custom", "rejected"]))
             if random.random() < 0.5:
                 parts.append(piece)
             if random.random() < 0.3:
