@@ -59,6 +59,14 @@ IDLE_ACTIVITIES = {
         ('reading', 'the Unicyclist Dictionary'),
         ('reading', 'the Unicyclist Zoogliography'),
         ('pondering', '{zoog}'),  # a random zoog, filled in by build_idle_activity
+        # 'text' = shown exactly as written, with no label in front
+        ('playing', 'Fixy Text'),
+        ('playing', 'Raconteur'),
+        ('text', 'ZzZzZzZzzzzzz...'),
+        ('text', 'Reviewing on Goodreads'),
+        ('text', 'Visiting Half Price Books'),
+        ('text', 'Eating Alphabet Soup'),
+        ('text', "Comparing 'there', 'they're', and 'their'"),
     ],
     'infrequent': [
         ('playing', 'Taboo'),
@@ -74,6 +82,34 @@ IDLE_ACTIVITIES = {
         ('watching', 'La ruota della fortuna'),
         ('watching', 'The Professor and the Madman'),
         ('reading', "Merriam-Webster's Pocket Dictionary"),
+        ('text', 'Studying ancient Gilbertian dialects'),
+        ('text', 'Studying Familia Romana'),
+        ('text', 'Debating semantics'),
+        ('text', 'Training chimps to write Shakespeare'),
+        ('text', 'Placing OXYPHENBUTAZONE'),
+        ('text', 'Try placing... OLEICAT?'),
+        ('text', "Getting Nigel Richards' autograph"),
+        ('text', 'Hanging out in the corner lounge'),
+        ('text', 'Chasing a herd of zoogs'),
+        ('text', 'Embarking on my second labor (zoogs)'),
+        ('text', 'every time you define a zoog, an angel gets his wings'),
+        ('text', 'Claude, update the Cyclexicon. Make no mistakes.'),
+        ('text', "/'junɪsaiklist dɪkʃʌneɪɹi:/"),
+        ('text', 'Putting the alphabet in alphabetical order'),
+        ('text', 'words cannot be created or destroyed, only changed from one form to another.'),
+        ('text', 'the word of the day is You'),
+        ('text', "there's no business like word business"),
+        ('text', 'while you were partying, i studied the dictionary'),
+        ('text', 'Implementing mountweazels'),
+        ('text', ';qlsxcncfteyrymhjlyhuuoaw!'),
+        ('text', "you wouldn't download a zoog."),
+        ('text', '--.. --- --- --.'),
+        ('text', '... . -. -.. .. -. --. / - . .-.. . --. .-. .- .--. .... .. -.-. / -- .- .. .-..'),
+        ('text', "it looks like you're writing a letter. would you like help?"),
+        ('text', 'hello world.'),
+        ('text', 'Debugging my servers'),
+        ('text', 'Rewriting myself in Rust'),
+        ('text', 'Isaiah 29:12'),
     ],
     'rare': [
         ('playing', 'Call of Duty: Black Ops 2'),
@@ -83,7 +119,28 @@ IDLE_ACTIVITIES = {
         ('watching', 'John Wick'),
         ('watching', 'Breaking Bad'),
         ('reading', 'How to Make Money Smartly and Epicly'),
+        ('text', 'Attending a Toby Sullivan book signing'),
+        ('text', 'we come to this place for magic ...'),
+        ('text', 'give orange me give eat orange me eat orange give me eat orange give me you'),
+        ('text', 'halt, i require milk.'),
+        ('text', 'sandwiches at a price!? satisfactory.'),
+        ('text', 'Mogging on dictionary.com'),
+        ('text', "I don't even need any of this stuff. And then we can grab something to eat."),
+        ('text', '💭 Pondering the limits of my immaterial existence'),
+        ('text', 'pro tip: equip a hardcover dictionary for extra damage!'),
+        ('text', 'J. C. wuz here'),
+        ('text', 'how many licks does it take to get to the center of the OED?'),
+        ('text', 'Making sense of colorless green ideas that sleep furiously'),
     ],
+}
+# Always shown on these days (month, day) in Central time, and never on any other day.
+HOLIDAY_STATUSES = {
+    (1, 18): 'Happy National Thesaurus Day!',
+    (3, 15): 'Happy National Word Day!',
+    (4, 14): 'Happy National Forbonk Day!',
+    (4, 21): 'Happy Big Word Day!',
+    (9, 6): 'Happy National Read a Book Day!',
+    (10, 16): 'Happy National Dictionary Day!',
 }
 CATEGORY_WEIGHTS = {'common': 79, 'infrequent': 20, 'rare': 1}
 
@@ -234,10 +291,11 @@ def build_idle_activity():
     if kind == 'pondering':
         name = pick_zoog(recent_idle_zoogs) or 'the Unicyclist Zoogliography'
         pondering_line = recent_idle_zoogs[-1] if name != 'the Unicyclist Zoogliography' else None
-    label = f"{IDLE_LABELS[kind]} {name}"[:128]  # Discord's status length limit
+    label = name if kind == 'text' else f"{IDLE_LABELS[kind]} {name}"
+    label = label[:128]  # Discord's status length limit
 
-    # Reading and pondering have no real Discord activity type, so they're plain custom statuses.
-    if kind in ('reading', 'pondering'):
+    # Reading, pondering and plain text have no real Discord activity type, so they're custom statuses.
+    if kind in ('text', 'reading', 'pondering'):
         return discord.CustomActivity(name=label)
 
     types = {
@@ -267,13 +325,28 @@ def normal_status(latest_version) -> discord.CustomActivity:
 # to an idle activity. Resets on bot restart since it's in-memory only.
 last_word_time = datetime.now(timezone.utc)
 idle_active = False
+holiday_active = False   # whether a HOLIDAY_STATUSES line has been put up
 
 @tasks.loop(minutes=30)
 async def idle_status_checker():
-    global idle_active
+    global idle_active, holiday_active, pondering_line
+    quiet_time = datetime.now(timezone.utc) - last_word_time
+    today = datetime.now(CENTRAL)
+    holiday = HOLIDAY_STATUSES.get((today.month, today.day))
+    if holiday:
+        # Put up again at every check, so it comes back about an hour after a new word or a restart
+        if quiet_time >= timedelta(hours=1):
+            await bot.change_presence(activity=discord.CustomActivity(name=holiday))
+            holiday_active = True
+            pondering_line = None
+        return
+    if holiday_active:   # the day is over, so go back to the usual statuses
+        holiday_active = idle_active = False
+        if quiet_time < timedelta(hours=12):
+            await bot.change_presence(activity=normal_status(dict_manager.find_latest_version()))
     if idle_active:
         return
-    if datetime.now(timezone.utc) - last_word_time >= timedelta(hours=12):
+    if quiet_time >= timedelta(hours=12):
         await bot.change_presence(activity=build_idle_activity())
         idle_active = True
 
