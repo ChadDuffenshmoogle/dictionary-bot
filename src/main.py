@@ -143,6 +143,7 @@ HOLIDAY_STATUSES = {
     (10, 16): 'Happy National Dictionary Day!',
 }
 CATEGORY_WEIGHTS = {'common': 75, 'infrequent': 20, 'rare': 5}
+PONDERING_WEIGHT = 6  # the zoog status is this many times as likely as any other common one, since its zoog is different each time
 
 NUDGE_MESSAGES = {
     'common': [
@@ -286,7 +287,9 @@ def build_idle_activity():
         k=1
     )[0]
     global pondering_line
-    kind, name = random.choice(IDLE_ACTIVITIES[category])
+    choices = IDLE_ACTIVITIES[category]
+    weights = [PONDERING_WEIGHT if kind == 'pondering' else 1 for kind, _ in choices]
+    kind, name = random.choices(choices, weights=weights)[0]
     pondering_line = None
     if kind == 'pondering':
         name = pick_zoog(recent_idle_zoogs) or 'the Unicyclist Zoogliography'
