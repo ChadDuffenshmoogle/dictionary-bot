@@ -6,7 +6,7 @@
 # - src/config.py: settings and the logger.
 # - src/main.py: calls add_entry, add_to_zoogliography (zoog:), remove_from_zoogliography (dezoog:), and dezoog_coined_word (after a word is coined).
 # - src/discord_commands.py: calls get_zoogs (!random zoog), find_latest_version, get_all_entries, and autozoog_taken_words / save_autozoog (!autozoog).
-# - dictionary-versions/scripts/generate_stats.py: writes the Predicted Next Word, Predicted Nonsense Word, Predicted English Word, both Predicted Custom sections and Rejected Predictions sections of Zoogliography.txt.
+# - dictionary-versions/scripts/generate_stats.py: writes the Predicted Unicyclist, Custom Unicyclist, English and Custom English Word sections and the Rejected Predictions sections of Zoogliography.txt.
 
 import re
 import json
@@ -160,9 +160,9 @@ class DictionaryManager:
         existing = existing or ""
         body = self._strip_zoog_header(existing).strip("\n")
 
-        # Keep the "Predicted Next Word" section (written by the stats
-        # script) separate: sort only the lines above it, then put it back.
-        marker = "--- Predicted Next Word ---"
+        # Keep the Predicted sections (autozoogs) separate: sort only
+        # the lines above the first one, then put them all back.
+        marker = "--- Predicted "
         body, found, predicted = body.partition(marker)
         body = body.strip("\n")
 
@@ -185,8 +185,7 @@ class DictionaryManager:
         return success
         
     def _remove_zoog_lines(self, existing: str, targets: set):
-        """Goes through every section of Zoogliography.txt (the main list, Predicted Next Word,
-        Predicted Nonsense Word, Predicted English Word, both Predicted Custom sections and Rejected Predictions) and removes anything that exactly matches
+        """Goes through every section of Zoogliography.txt (the main list, the Predicted sections and Rejected Predictions) and removes anything that exactly matches
         one of `targets` (already lowercase). Returns (new file text, whether anything was removed)."""
         body = self._strip_zoog_header(existing)
         lines = body.split("\n")
@@ -327,21 +326,16 @@ class DictionaryManager:
         spellings = split(e.term for e in entries)
         return spellings, spellings + split(lines)
 
-    def save_autozoog(self, word: str, kind: str = "english", custom: bool = False) -> bool:
-        """Adds a word to its kind's section of Zoogliography.txt, kept A to Z, or to the
-        matching "Predicted Custom" section (Unicyclist for normal and nonsense, or English)
-        if it was made with custom letters or overlap.
+    def save_autozoog(self, word: str, kind: str = "unicyclist", custom: bool = False) -> bool:
+        """Adds a word to its kind's section of Zoogliography.txt (Unicyclist or English), kept A to Z,
+        or to that kind's "Predicted Custom" section if it was made with custom letters or overlap.
         The commit says [skip ci] so the website isn't rebuilt (its Zoogliography reads the file directly)."""
         self.zoog_error = ""
         existing = self.github.get_file_content("Zoogliography.txt")
         if not existing:
             self.zoog_error = self.github.last_error or "`Zoogliography.txt` is empty."
             return False
-        section_names = {"english": "English", "normal": "Next", "nonsense": "Nonsense"}
-        name = section_names[kind]
-        if custom:
-            name = "Custom English" if kind == "english" else "Custom Unicyclist"
-        marker = f"--- Predicted {name} Word ---"
+        marker = f"--- Predicted {'Custom ' if custom else ''}{kind.capitalize()} Word ---"
         above, found, rest = self._strip_zoog_header(existing).partition(marker)
         if not found:
             self.zoog_error = f"`Zoogliography.txt` has no `{marker}` section."
@@ -361,11 +355,11 @@ class DictionaryManager:
 
     def get_zoogs(self) -> List[str]:
         """Returns the Zoogliography lines, excluding the header and the
-        'Predicted Next Word' section."""
+        Predicted sections."""
         existing = self.github.get_file_content("Zoogliography.txt")
         if not existing:
             return []
-        body = self._strip_zoog_header(existing).split("--- Predicted Next Word ---", 1)[0]
+        body = self._strip_zoog_header(existing).split("--- Predicted ", 1)[0]
         return [line.strip() for line in body.split("\n") if line.strip()]
 
     def replace_entry(self, old_term: str, term: str, pos: str, definition: str,
