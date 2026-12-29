@@ -281,14 +281,20 @@ IDLE_LABELS = {
     'pondering': '💭 Pondering',
 }
 
+last_idle_choice = None   # so the next idle status is never the same one again
+
 def build_idle_activity():
-    category = random.choices(
-        list(CATEGORY_WEIGHTS.keys()),
-        weights=list(CATEGORY_WEIGHTS.values()),
-        k=1
-    )[0]
-    global pondering_line
-    kind, name = random.choice(IDLE_ACTIVITIES[category])
+    global pondering_line, last_idle_choice
+    while True:
+        category = random.choices(
+            list(CATEGORY_WEIGHTS.keys()),
+            weights=list(CATEGORY_WEIGHTS.values()),
+            k=1
+        )[0]
+        kind, name = random.choice(IDLE_ACTIVITIES[category])
+        if (kind, name) != last_idle_choice or kind == 'pondering':   # pondering gets a different zoog each time
+            break
+    last_idle_choice = (kind, name)
     pondering_line = None
     if kind == 'pondering':
         name = pick_zoog(recent_idle_zoogs) or 'the Unicyclist Zoogliography'
@@ -327,12 +333,15 @@ def normal_status(latest_version) -> discord.CustomActivity:
 # to an idle activity. Resets on bot restart since it's in-memory only.
 last_word_time = datetime.now(timezone.utc)
 idle_active = False
+idle_changed_at = last_word_time   # when the current idle status was put up
+IDLE_ROTATE_HOURS = 6   # how long an idle status stays before a new one replaces it
 holiday_active = False   # whether a HOLIDAY_STATUSES line has been put up
 
 @tasks.loop(minutes=30)
 async def idle_status_checker():
-    global idle_active, holiday_active, pondering_line
-    quiet_time = datetime.now(timezone.utc) - last_word_time
+    global idle_active, idle_changed_at, holiday_active, pondering_line
+    now = datetime.now(timezone.utc)
+    quiet_time = now - last_word_time
     today = datetime.now(CENTRAL)
     holiday = HOLIDAY_STATUSES.get((today.month, today.day))
     if holiday:
@@ -346,11 +355,13 @@ async def idle_status_checker():
         holiday_active = idle_active = False
         if quiet_time < timedelta(hours=12):
             await bot.change_presence(activity=normal_status(dict_manager.find_latest_version()))
-    if idle_active:
+    # The spare minute keeps a check that runs a moment early from waiting for the next one, 30 minutes later
+    if idle_active and now - idle_changed_at < timedelta(hours=IDLE_ROTATE_HOURS, minutes=-1):
         return
     if quiet_time >= timedelta(hours=12):
         await bot.change_presence(activity=build_idle_activity())
         idle_active = True
+        idle_changed_at = now
 
 # ---------------- Streak nudge ----------------
 
