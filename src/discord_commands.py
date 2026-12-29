@@ -364,6 +364,16 @@ class DictionaryCommands(commands.Cog):
         else:
             await ctx.send("Could not get the dictionary file.")
 
+    @commands.command(name='getzoogs')
+    async def get_zoog_file(self, ctx: commands.Context):
+        """Sends the current Zoogliography file (zoogs, autozoogs, metazoogs and rejected ones) to the channel."""
+        content = self.dict_manager.github.get_file_content("Zoogliography.txt")
+        if content:
+            await ctx.send("📖 Sending the current Zoogliography",
+                           file=discord.File(BytesIO(content.encode("utf-8")), filename="Zoogliography.txt"))
+        else:
+            await ctx.send("Could not get the Zoogliography file.")
+
     @commands.command(name='stats')
     async def show_stats(self, ctx: commands.Context):
         """Displays dictionary statistics."""
@@ -596,6 +606,7 @@ class DictionaryCommands(commands.Cog):
 Statistics and data viz: https://cyclexicon.is-cool.dev/
 
 `!getversion` - Download the current dictionary file
+`!getzoogs` - Download the current Zoogliography file
 `!stats` - Show dictionary statistics
 `!random` - Show a random dictionary entry
 `!random zoog` - Show a random zoog
@@ -719,13 +730,13 @@ Join related zoogs with ` / `. `dezoog:` removes one piece, or the whole line if
         admin is asking. !nudge, !testmilestone and the debug commands are left out on purpose."""
         # Bigger number = picked more often. The ones without options are rarer, since they always look the same.
         chances = {"random": 4, "search": 4, "wordcloud": 4, "letterheatmap": 4,
-                   "getversion": 1, "stats": 1, "streak": 1, "alphabarchart": 1, "help": 1}
+                   "getversion": 1, "getzoogs": 1, "stats": 1, "streak": 1, "alphabarchart": 1, "help": 1}
         if is_admin:
             chances["autozoog"] = 2
             if in_dictionary_channel:   # these read whichever channel they're used in, so only the right one counts
                 chances.update({"scanhistory": 0.25, "findmissing": 0.25, "findlinks": 0.25})
         # These give (nearly) the same answer again, so each can only come up once every few hours
-        same_answer = {"letterheatmap", "getversion", "stats", "streak", "alphabarchart", "help", "scanhistory", "findmissing", "findlinks"}
+        same_answer = {"letterheatmap", "getversion", "getzoogs", "stats", "streak", "alphabarchart", "help", "scanhistory", "findmissing", "findlinks"}
         now = datetime.now(timezone.utc)
         for used, when in self.roulette_last_used.items():
             if (now - when).total_seconds() < ROULETTE_REPEAT_HOURS * 3600:
