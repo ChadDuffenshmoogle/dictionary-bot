@@ -6,7 +6,7 @@
 # - src/config.py: settings and the logger.
 # - src/main.py: calls add_entry, add_to_zoogliography (zoog:), remove_from_zoogliography (dezoog:), and dezoog_coined_word (after a word is coined).
 # - src/discord_commands.py: calls get_zoogs (!random zoog), find_latest_version, get_all_entries, and autozoog_taken_words / save_autozoog (!autozoog).
-# - dictionary-versions/scripts/generate_stats.py: writes the Predicted Next Word, Predicted Nonsense Word, Predicted English Word, Predicted Custom Word and Rejected Predictions sections of Zoogliography.txt.
+# - dictionary-versions/scripts/generate_stats.py: writes the Predicted Next Word, Predicted Nonsense Word, Predicted English Word, both Predicted Custom sections and Rejected Predictions sections of Zoogliography.txt.
 
 import re
 import json
@@ -186,7 +186,7 @@ class DictionaryManager:
         
     def _remove_zoog_lines(self, existing: str, targets: set):
         """Goes through every section of Zoogliography.txt (the main list, Predicted Next Word,
-        Predicted Nonsense Word, Predicted English Word, Predicted Custom Word and Rejected Predictions) and removes anything that exactly matches
+        Predicted Nonsense Word, Predicted English Word, both Predicted Custom sections and Rejected Predictions) and removes anything that exactly matches
         one of `targets` (already lowercase). Returns (new file text, whether anything was removed)."""
         body = self._strip_zoog_header(existing)
         lines = body.split("\n")
@@ -329,7 +329,8 @@ class DictionaryManager:
 
     def save_autozoog(self, word: str, kind: str = "english", custom: bool = False) -> bool:
         """Adds a word to its kind's section of Zoogliography.txt, kept A to Z, or to the
-        "Predicted Custom Word" section if it was made with custom letters or overlap.
+        matching "Predicted Custom" section (Unicyclist for normal and nonsense, or English)
+        if it was made with custom letters or overlap.
         The commit says [skip ci] so the website isn't rebuilt (its Zoogliography reads the file directly)."""
         self.zoog_error = ""
         existing = self.github.get_file_content("Zoogliography.txt")
@@ -337,7 +338,10 @@ class DictionaryManager:
             self.zoog_error = self.github.last_error or "`Zoogliography.txt` is empty."
             return False
         section_names = {"english": "English", "normal": "Next", "nonsense": "Nonsense"}
-        marker = f"--- Predicted {'Custom' if custom else section_names[kind]} Word ---"
+        name = section_names[kind]
+        if custom:
+            name = "Custom English" if kind == "english" else "Custom Unicyclist"
+        marker = f"--- Predicted {name} Word ---"
         above, found, rest = self._strip_zoog_header(existing).partition(marker)
         if not found:
             self.zoog_error = f"`Zoogliography.txt` has no `{marker}` section."
