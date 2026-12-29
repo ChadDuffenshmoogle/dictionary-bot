@@ -1,5 +1,5 @@
 # src/autozoog.py
-# Makes a new autozoog on the spot (English, normal or nonsense), for the hidden !autozoog command.
+# Makes a new autozoog on the spot (Unicyclist or English), for the hidden !autozoog command.
 # Related files (what this file needs for certain things):
 # - dictionary-versions/178,691 Scrabble Legal Words.txt: the real words it learns spelling from (downloaded once, then remembered until the bot restarts).
 # - dictionary-versions/scripts/generate_stats.py (predict_english_word and predict_next_word): makes the website card's autozoogs with the same rules. If the rules change there, change them here too.
@@ -14,7 +14,7 @@ from .config import GITHUB_OWNER, GITHUB_REPO, GITHUB_BRANCH
 WORDS_URL = (f"https://raw.githubusercontent.com/{GITHUB_OWNER}/{GITHUB_REPO}/{GITHUB_BRANCH}/"
              + requests.utils.quote("178,691 Scrabble Legal Words.txt"))
 MEMORY = 4  # how many letters back it looks when picking the next letter, unless the command asks for another number
-KIND_MEMORY = {"english": 4, "normal": 4, "nonsense": 2}   # the usual number for each kind
+KINDS = ("unicyclist", "english")   # where the spelling comes from: the dictionary, or the Scrabble list
 
 _real_text = None  # every real word, lowercase, as one text with a line break around each word
 
@@ -115,7 +115,7 @@ def _grow(word: str, options, add, text: str, count, memory: int) -> str:
 
 
 def dictionary_text(spellings) -> str:
-    """The dictionary's words as one text, for normal and nonsense autozoogs (capitals and spaces are kept, like on the website)."""
+    """The dictionary's words as one text, for Unicyclist autozoogs (capitals and spaces are kept, like on the website)."""
     return "\n" + "\n".join(spellings) + "\n"
 
 
@@ -129,7 +129,7 @@ def _random_run(text: str, size: int) -> str:
 
 def make_autozoog(existing, custom: str = "", length: int = None, memory: int = MEMORY, entries_text: str = None) -> str:
     """Returns a new made-up word, or "" if none was found in about 20 seconds. It learns spelling from the Scrabble
-    list (English), or from `entries_text` if given (see dictionary_text; normal and nonsense).
+    list (English), or from `entries_text` if given (see dictionary_text; Unicyclist).
     `existing` = every word it must stay clear of (the dictionary and the whole Zoogliography).
     `custom` = lowercase letters the word must include, anywhere in it (optional).
     `length` = exactly how many letters the word must have (optional).
@@ -140,7 +140,7 @@ def make_autozoog(existing, custom: str = "", length: int = None, memory: int = 
     while time.monotonic() < give_up:
         # The line breaks mark the start and end of the word. Without custom letters it grows from the start.
         # With them, it grows to the right until the word ends, then to the left until the word starts.
-        # Normal and nonsense words start with letters from anywhere inside an entry, like on the website.
+        # Unicyclist words start with letters from anywhere inside an entry, like on the website.
         start = custom
         if entries_text and not custom:
             start = _random_run(text, min(memory, length - 1 if length else memory))
