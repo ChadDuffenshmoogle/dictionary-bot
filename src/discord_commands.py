@@ -22,7 +22,19 @@ from io import BytesIO
 if TYPE_CHECKING:
     from .dictionary_manager import DictionaryManager
 
-from .config import logger
+from .config import logger, EXTRA_ADMIN_IDS
+
+def is_bot_admin(ctx: commands.Context) -> bool:
+    """True for anyone with Manage Server, plus the people listed in config.py."""
+    return ctx.permissions.manage_guild or ctx.author.id in EXTRA_ADMIN_IDS
+
+def admin_only():
+    """Put above a command so only bot admins can use it. Everyone else gets the usual missing-permission error."""
+    async def check(ctx: commands.Context) -> bool:
+        if not is_bot_admin(ctx):
+            raise commands.MissingPermissions(["manage_guild"])
+        return True
+    return commands.check(check)
 
 class DictionaryCommands(commands.Cog):
     def __init__(self, bot: commands.Bot, dict_manager: "DictionaryManager"):
@@ -31,7 +43,7 @@ class DictionaryCommands(commands.Cog):
         logger.info("DictionaryCommands cog initialized.")
 
     @commands.command(name='scanhistory')
-    @commands.has_permissions(manage_guild=True)
+    @admin_only()
     async def scan_history(self, ctx: commands.Context):
         """Admins only. Reads this channel's messages from before Sep 1, 2025 to find when old words were coined.
 
@@ -120,7 +132,7 @@ class DictionaryCommands(commands.Cog):
             await ctx.send(f"❌ The scan failed: {error}")
 
     @commands.command(name='findmissing')
-    @commands.has_permissions(manage_guild=True)
+    @admin_only()
     async def find_missing(self, ctx: commands.Context):
         """Admins only. Lists messages from before Sep 1, 2025 that look like a word being defined,
         where that word is in neither the dictionary nor the Zoogliography (so it may have been missed).
@@ -197,7 +209,7 @@ class DictionaryCommands(commands.Cog):
             await ctx.send(f"❌ The search failed: {error}")
 
     @commands.command(name='findlinks')
-    @commands.has_permissions(manage_guild=True)
+    @admin_only()
     async def find_links(self, ctx: commands.Context):
         """Admins only, meant to be run once. Finds the Discord message that coined each word posted since
         Sep 1, 2025 that has no saved message yet, so its wiki page can link to it.
@@ -292,7 +304,7 @@ class DictionaryCommands(commands.Cog):
             await ctx.send(f"❌ The search failed: {error}")
 
     @commands.command(name='testmilestone')
-    @commands.has_permissions(manage_guild=True)
+    @admin_only()
     async def test_milestone(self, ctx: commands.Context):
         """Admins only. Previews both milestone celebrations with a random word: the text reply for
         every 100th word, and the gold image for every 500th. Nothing is saved."""
@@ -617,7 +629,7 @@ Join related zoogs with ` / `. `dezoog:` removes one piece, or the whole line if
         await ctx.send(f"🔔 Streak nudges are now {'ON' if state['enabled'] else 'OFF'}.")
 
     @commands.command(name='autozoog', hidden=True)
-    @commands.has_permissions(manage_guild=True)
+    @admin_only()
     @commands.max_concurrency(1, wait=True)   # one at a time, so two people can't save over each other
     async def new_autozoog(self, ctx: commands.Context, *args):
         """Admins only. Makes a new English autozoog, adds it to the Zoogliography, and sends it. Not listed in !help.
@@ -720,7 +732,7 @@ Join related zoogs with ` / `. `dezoog:` removes one piece, or the whole line if
     @commands.max_concurrency(1, wait=True)   # one at a time, since the charts are heavy
     async def roulette(self, ctx: commands.Context):
         """The bot types a random command with random options, then answers it itself. Not listed in !help."""
-        typed = await ctx.send(self._random_command(is_admin=ctx.permissions.manage_guild))
+        typed = await ctx.send(self._random_command(is_admin=is_bot_admin(ctx)))
         # Run it as the person who asked, so the admin check looks at them and not at the bot
         typed.author = ctx.author
         # The bot normally ignores its own messages, so hand this one to the command system directly
