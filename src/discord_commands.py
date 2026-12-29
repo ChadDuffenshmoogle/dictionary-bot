@@ -645,25 +645,26 @@ Join related zoogs with ` / `. `dezoog:` removes one piece, or the whole line if
     @commands.max_concurrency(1, wait=True)   # one at a time, so two people can't save over each other
     async def new_autozoog(self, ctx: commands.Context, *args):
         """Admins only. Makes a new autozoog, adds it to the Zoogliography, and sends it. Not listed in !help.
-        !autozoog - learns its spelling from real English words
-        !autozoog normal - learns it from the dictionary instead
+        The three kinds have the same names as on the website:
+        !autozoog normal - learns its spelling from the dictionary (plain !autozoog does the same)
         !autozoog nonsense - also from the dictionary, but looks only 2 letters back
+        !autozoog english - learns it from real English words instead
         !autozoog wheel - the word has to include those letters, anywhere in it
         !autozoog 9 - the word has to be exactly 9 letters long
         !autozoog -2 - looks 2 letters back instead of 4 (0 to 6; lower is stranger, higher is closer to real words)
-        !autozoog wheel 9 -2 - all of them, in any order (normal and nonsense can be added too)"""
+        !autozoog wheel 9 -2 - all of them, in any order (with any of the three kinds)"""
         kinds = [a.lower() for a in args if a.lower() in KIND_MEMORY]
         args = [a for a in args if a.lower() not in KIND_MEMORY]
         numbers = [a for a in args if re.fullmatch(r"[0-9]+", a)]
         overlaps = [a for a in args if re.fullmatch(r"-[0-6]", a)]
         others = [a.lower() for a in args if a not in numbers and a not in overlaps]
         if len(kinds) > 1 or len(numbers) > 1 or len(overlaps) > 1 or len(others) > 1 or (others and not re.fullmatch(r"[a-z]{1,15}", others[0])):
-            await ctx.send("❌ Use `!autozoog [normal or nonsense] [letters] [length] [-overlap]`, like `!autozoog wheel 9 -3`. All are optional. "
+            await ctx.send("❌ Use `!autozoog [normal, nonsense or english] [letters] [length] [-overlap]`, like `!autozoog english wheel 9 -3`. All are optional. "
                            "The letters can only be A to Z, with no spaces, up to 15 of them. The overlap can be -0 to -6 (normally -4, or -2 for nonsense).")
             return
         letters = others[0] if others else ""
         length = int(numbers[0]) if numbers else None
-        kind = kinds[0] if kinds else "english"
+        kind = kinds[0] if kinds else "normal"
         memory = int(overlaps[0][1:]) if overlaps else KIND_MEMORY[kind]
         shortest = max(4, len(letters) + 1)
         if length is not None and not shortest <= length <= 23:
@@ -735,7 +736,7 @@ Join related zoogs with ` / `. `dezoog:` removes one piece, or the whole line if
         piece = fragment(entry.term if entry else "")
 
         if name == "autozoog":
-            parts = ["!autozoog"] + random.choice([[], [], ["normal"], ["nonsense"]])
+            parts = ["!autozoog", random.choice(["normal", "nonsense", "english"])]
             if random.random() < 0.5:
                 parts.append(piece)
             if random.random() < 0.3:
