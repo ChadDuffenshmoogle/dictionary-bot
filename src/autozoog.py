@@ -1,5 +1,5 @@
 # src/autozoog.py
-# Makes a new autozoog on the spot (Unicyclist or English), for the hidden !autozoog command.
+# Makes a new autozoog on the spot (Unicyclist, English or zoog), for the hidden !autozoog command.
 # Related files (what this file needs for certain things):
 # - dictionary-versions/178,691 Scrabble Legal Words.txt: the real words it learns spelling from (downloaded once, then remembered until the bot restarts).
 # - dictionary-versions/scripts/generate_stats.py (predict_english_word and predict_next_word): makes the website card's autozoogs with the same rules. If the rules change there, change them here too.
@@ -14,7 +14,7 @@ from .config import GITHUB_OWNER, GITHUB_REPO, GITHUB_BRANCH
 WORDS_URL = (f"https://raw.githubusercontent.com/{GITHUB_OWNER}/{GITHUB_REPO}/{GITHUB_BRANCH}/"
              + requests.utils.quote("178,691 Scrabble Legal Words.txt"))
 MEMORY = 4  # how many letters back it looks when picking the next letter, unless the command asks for another number
-KINDS = ("unicyclist", "english")   # where the spelling comes from: the dictionary, or the Scrabble list
+KINDS = ("unicyclist", "english", "zoog")   # where the spelling comes from: the dictionary, the Scrabble list, or other zoogs (metazoogs)
 
 _real_text = None  # every real word, lowercase, as one text with a line break around each word
 
@@ -115,21 +115,22 @@ def _grow(word: str, options, add, text: str, count, memory: int) -> str:
 
 
 def dictionary_text(spellings) -> str:
-    """The dictionary's words as one text, for Unicyclist autozoogs (capitals and spaces are kept, like on the website)."""
+    """The dictionary's words as one text, for Unicyclist autozoogs (or the zoogs, for metazoogs; capitals and spaces are kept, like on the website)."""
     return "\n" + "\n".join(spellings) + "\n"
 
 
 def _random_run(text: str, size: int) -> str:
     """A few letters in a row from anywhere inside a random entry."""
-    while True:
-        start = random.randrange(len(text) - size)
+    for _ in range(1000):
+        start = random.randrange(max(1, len(text) - size))
         if "\n" not in text[start:start + size]:
             return text[start:start + size]
+    return ""   # every entry is shorter than that
 
 
 def make_autozoog(existing, custom: str = "", length: int = None, memory: int = MEMORY, entries_text: str = None) -> str:
     """Returns a new made-up word, or "" if none was found in about 20 seconds. It learns spelling from the Scrabble
-    list (English), or from `entries_text` if given (see dictionary_text; Unicyclist).
+    list (English), or from `entries_text` if given (see dictionary_text; Unicyclist and zoog).
     `existing` = every word it must stay clear of (the dictionary and the whole Zoogliography).
     `custom` = lowercase letters the word must include, anywhere in it (optional).
     `length` = exactly how many letters the word must have (optional).
