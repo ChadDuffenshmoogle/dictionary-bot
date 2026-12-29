@@ -6,13 +6,13 @@
 # - src/config.py: settings and the logger.
 # - src/main.py: calls add_entry, add_to_zoogliography (zoog:), remove_from_zoogliography (dezoog:), and dezoog_coined_word (after a word is coined).
 # - src/discord_commands.py: calls get_zoogs (!random zoog), find_latest_version, get_all_entries, and autozoog_taken_words / save_autozoog (!autozoog).
-# - dictionary-versions/scripts/generate_stats.py: writes the Predicted Unicyclist, Custom Unicyclist, English and Custom English Word sections and the Rejected Predictions sections of Zoogliography.txt.
+# - dictionary-versions/scripts/generate_stats.py: writes the Predicted Unicyclist, Custom Unicyclist, English and Custom English Word sections, Metazoogs, and the Rejected Predictions sections of Zoogliography.txt.
 
 import re
 import json
 import pytz
 from datetime import datetime
-from typing import Optional, List, Tuple
+from typing import Dict, Optional, List, Tuple
 from .github_api import GitHubAPI
 from .dictionary_parser import DictionaryEntry, parse_dictionary_entries, sort_key_ignore_punct, format_entry, _clean_term, RELATED_NAMES, parse_stored_entry, merge_edit
 from .config import BASE_VERSION, FILE_PREFIX, FILE_EXTENSION, logger, ENTRY_PATTERN
@@ -311,8 +311,19 @@ class DictionaryManager:
             logger.warning(f"Couldn't add '{term}' to Former Zoogs")
         return ok
 
-    def autozoog_taken_words(self) -> Optional[Tuple[List[str], List[str]]]:
-        """(every spelling in the dictionary, those plus every line in all sections of the Zoogliography).
+    # What !autozoog zoog calls each section of Zoogliography.txt -> how that section's heading starts
+    ZOOG_CATEGORIES = {
+        "authentic": "",   # the main list, above the first heading
+        "unicyclist": "--- Predicted Unicyclist",
+        "custom-unicyclist": "--- Predicted Custom Unicyclist",
+        "english": "--- Predicted English",
+        "custom-english": "--- Predicted Custom English",
+        "rejected": "--- Rejected",
+        "meta": "--- Metazoogs",
+    }
+
+    def autozoog_taken_words(self) -> Optional[Tuple[List[str], List[str], Dict[str, List[str]]]]:
+        """(every spelling in the dictionary, those plus every zoog, {category: its zoogs}).
         A new autozoog stays clear of the second list. Returns None if either file couldn't be read."""
         self.zoog_error = ""
         zoogs = self.github.get_file_content("Zoogliography.txt")
@@ -320,22 +331,31 @@ class DictionaryManager:
         if not zoogs or not entries:
             self.zoog_error = self.github.last_error or "couldn't read the dictionary or the Zoogliography."
             return None
-        lines = [l.split(" | ")[0] for l in self._strip_zoog_header(zoogs).split("\n") if not l.startswith("---")]
         def split(terms):
             return [part.strip() for t in terms for part in re.split(r"\s+/\s+", t) if part.strip()]
         spellings = split(e.term for e in entries)
-        return spellings, spellings + split(lines)
+        lines = {name: [] for name in self.ZOOG_CATEGORIES}
+        current = "authentic"
+        for line in self._strip_zoog_header(zoogs).split("\n"):
+            if line.startswith("---"):
+                current = next((n for n, start in self.ZOOG_CATEGORIES.items() if start and line.startswith(start)), current)
+            else:
+                # rejected lines look like "word | what it was too close to"; authentic ones can end in a "(n.)" tag
+                lines[current].append(re.sub(r"\s*\([^)]*\.\)\s*$", "", line.split(" | ")[0]))
+        by_category = {name: split(found) for name, found in lines.items()}
+        return spellings, spellings + [z for found in by_category.values() for z in found], by_category
 
     def save_autozoog(self, word: str, kind: str = "unicyclist", custom: bool = False) -> bool:
         """Adds a word to its kind's section of Zoogliography.txt (Unicyclist or English), kept A to Z,
         or to that kind's "Predicted Custom" section if it was made with custom letters or overlap.
+        Every word made from other zoogs goes in the one "Metazoogs" section.
         The commit says [skip ci] so the website isn't rebuilt (its Zoogliography reads the file directly)."""
         self.zoog_error = ""
         existing = self.github.get_file_content("Zoogliography.txt")
         if not existing:
             self.zoog_error = self.github.last_error or "`Zoogliography.txt` is empty."
             return False
-        marker = f"--- Predicted {'Custom ' if custom else ''}{kind.capitalize()} Word ---"
+        marker = f"--- Predicted {'Custom ' if custom else ''}{kind.capitalize()} Word ---" if kind != "zoog" else "--- Metazoogs ---"
         above, found, rest = self._strip_zoog_header(existing).partition(marker)
         if not found:
             self.zoog_error = f"`Zoogliography.txt` has no `{marker}` section."
@@ -346,7 +366,7 @@ class DictionaryManager:
         words = sorted({l.strip() for l in section.split("\n") if l.strip()} | {word}, key=str.lower)
         new_content = (f"ZOOGLIOGRAPHY - {self._zoog_timestamp()}\n\n{above.lstrip()}{marker}\n"
                        + "\n".join(words) + "\n" + below)
-        if self.github.create_or_update_file("Zoogliography.txt", new_content, f"Add {'custom ' if custom else ''}{kind} autozoog: '{word}' [skip ci]"):
+        if self.github.create_or_update_file("Zoogliography.txt", new_content, f"Add {'metazoog' if kind == 'zoog' else ('custom ' if custom else '') + kind + ' autozoog'}: '{word}' [skip ci]"):
             logger.info(f"Added {kind} autozoog: {word}")
             return True
         self.zoog_error = self.github.last_error
