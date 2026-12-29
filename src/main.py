@@ -59,16 +59,6 @@ IDLE_ACTIVITIES = {
         ('reading', 'the Unicyclist Dictionary'),
         ('reading', 'the Unicyclist Zoogliography'),
         ('pondering', '{zoog}'),  # a random zoog, filled in by build_idle_activity
-        # 'text' = shown exactly as written, with no label in front
-        ('playing', 'Fixy Text'),
-        ('playing', 'Raconteur'),
-        ('text', 'ZzZzZzZzzzzzz...'),
-        ('text', 'Reviewing on Goodreads'),
-        ('text', 'Visiting Half Price Books'),
-        ('text', 'Eating Alphabet Soup'),
-        ('text', "Comparing 'there', 'they're', and 'their'"),
-    ],
-    'infrequent': [
         ('playing', 'Taboo'),
         ('playing', 'Bananagrams'),
         ('playing', 'NYT Connections'),
@@ -82,6 +72,16 @@ IDLE_ACTIVITIES = {
         ('watching', 'La ruota della fortuna'),
         ('watching', 'The Professor and the Madman'),
         ('reading', "Merriam-Webster's Pocket Dictionary"),
+        # 'text' = shown exactly as written, with no label in front
+        ('playing', 'Fixy Text'),
+        ('playing', 'Raconteur'),
+        ('text', 'ZzZzZzZzzzzzz...'),
+        ('text', 'Reviewing on Goodreads'),
+        ('text', 'Visiting Half Price Books'),
+        ('text', 'Eating Alphabet Soup'),
+        ('text', "Comparing 'there', 'they're', and 'their'"),
+    ],
+    'infrequent': [
         ('text', 'Studying ancient Gilbertian dialects'),
         ('text', 'Studying Familia Romana'),
         ('text', 'Debating semantics'),
