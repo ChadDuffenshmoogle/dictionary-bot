@@ -6,6 +6,8 @@
 # - src/dictionary_manager.py: add_entry, replace_entry (edited messages), get/save_entry_message, add_to_zoogliography, remove_from_zoogliography (the zoog: / dezoog: commands), dezoog_coined_word (auto de-zoog after a word is coined or renamed).
 # - src/dictionary_parser.py: parse_message_as_entry (turns a message into a dictionary entry).
 # - src/discord_commands.py: the ! commands (!stats, !random, !streak, !help), which also import helpers from this file.
+# - scripts/update_note.py: writes src/update_note.txt during each deploy (what the update was), shown as the status after a restart.
+#   It watches this file's message lists by name, so if one is renamed or a new kind is added, update KINDS there.
 # - Autozoog rejection: not handled in this file, so check the file that creates autozoogs.
 
 import discord
@@ -16,6 +18,7 @@ import random
 from datetime import datetime, timedelta, time, timezone
 from zoneinfo import ZoneInfo
 import json
+from pathlib import Path
 from discord.ext import tasks
 
 # Import modules from our new modular structure
@@ -244,6 +247,21 @@ def build_idle_activity():
         'competing': discord.ActivityType.competing,
     }
     return discord.Activity(type=types[kind], name=label)
+
+def load_update_note() -> str:
+    """What the newest update was, or "" if it went live over 12 hours ago (so a later restart doesn't show old news)."""
+    try:
+        deployed, note = (Path(__file__).parent / "update_note.txt").read_text(encoding="utf-8").split("\n")[:2]
+        fresh = datetime.now(timezone.utc).timestamp() - int(deployed) < 12 * 3600
+        return note.strip() if fresh else ""
+    except (OSError, ValueError):
+        return ""
+
+update_note = load_update_note()   # cleared once a word is added, since that takes over the status
+
+def normal_status(latest_version) -> discord.CustomActivity:
+    """The status after a restart: what the update was, or else the dictionary's version."""
+    return discord.CustomActivity(name=f"🆕 {update_note}" if update_note else f"📖 Dictionary {latest_version}")
 
 # Tracks when a word was last successfully added, to know when to switch
 # to an idle activity. Resets on bot restart since it's in-memory only.
@@ -628,8 +646,8 @@ async def on_ready():
     try:
         latest = dict_manager.find_latest_version()
         logger.info(f"Successfully connected to GitHub. Latest version: {latest}")
-        # Set status to show latest version with a custom activity
-        await bot.change_presence(activity=discord.CustomActivity(name=f"📖 Dictionary {latest}"))
+        # Show what the update was, or the latest version if there was no recent update
+        await bot.change_presence(activity=normal_status(latest))
     except Exception as e:
         logger.error(f"Failed to connect to GitHub during startup: {e}")
         await bot.change_presence(activity=discord.Game("❌ GitHub connection failed"))
@@ -729,7 +747,7 @@ async def handle_entry_message(message, edited=False, previous_text=None):
     """Turns a message into a dictionary entry: a new word, or (for an edited message) an update of
     the word that message added earlier. Returns True if the message was an entry the bot understood.
     previous_text is what an edited message said before the edit, if the bot still remembers it."""
-    global last_word_time, idle_active, pondering_line
+    global last_word_time, idle_active, pondering_line, update_note
     from .dictionary_parser import parse_message_as_entry, message_model
 
     content = message.content.strip()
@@ -822,6 +840,7 @@ async def handle_entry_message(message, edited=False, previous_text=None):
             word_number = len(entries)
             status_text = f"🔤 #{word_number}: {truncated_term}"
             await bot.change_presence(activity=discord.CustomActivity(name=status_text))
+            update_note = ""
             await announce_dezoog(message.channel, parsed_entry.term)
             pondering_line = None   # the status no longer shows the pondered zoog
 
@@ -1004,7 +1023,7 @@ async def on_command_error(ctx, error):
         try:
             latest = dict_manager.find_latest_version()
             # Reset to a custom activity on command error
-            await bot.change_presence(activity=discord.CustomActivity(name=f"📖 Dictionary {latest}"))
+            await bot.change_presence(activity=normal_status(latest))
         except:
             await bot.change_presence(activity=discord.Game("📖 Dictionary Bot"))
 
