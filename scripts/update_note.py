@@ -21,6 +21,7 @@ import time
 KINDS = {
     "IDLE_ACTIVITIES": "status messages",
     "IDLE_LABELS": "status messages",
+    "HOLIDAY_STATUSES": "status messages",
     "NUDGE_MESSAGES": "streak reminders",
     "EMERGENCY_VERSIONS": "streak reminders",
     "DRY_SPELL_MESSAGES": "dry-spell reminders",
