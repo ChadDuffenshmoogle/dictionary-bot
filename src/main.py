@@ -58,7 +58,6 @@ IDLE_ACTIVITIES = {
         ('reading', 'Linguistics for Dummies'),
         ('reading', 'the Unicyclist Dictionary'),
         ('reading', 'the Unicyclist Zoogliography'),
-        ('pondering', '{zoog}'),  # a random zoog, filled in by build_idle_activity
         ('playing', 'Taboo'),
         ('playing', 'Bananagrams'),
         ('playing', 'NYT Connections'),
@@ -81,6 +80,9 @@ IDLE_ACTIVITIES = {
         ('text', 'Eating Alphabet Soup'),
         ('text', "Comparing 'there', 'they're', and 'their'"),
         ('text', 'Mending typos'),
+    ],
+    'zoog': [
+        ('pondering', '{zoog}'),  # a random zoog, filled in by build_idle_activity
     ],
     'infrequent': [
         ('text', 'Studying ancient Gilbertian dialects'),
@@ -143,8 +145,7 @@ HOLIDAY_STATUSES = {
     (9, 6): 'Happy National Read a Book Day!',
     (10, 16): 'Happy National Dictionary Day!',
 }
-CATEGORY_WEIGHTS = {'common': 75, 'infrequent': 20, 'rare': 5}
-PONDERING_WEIGHT = 6  # the zoog status is this many times as likely as any other common one, since its zoog is different each time
+CATEGORY_WEIGHTS = {'common': 65, 'zoog': 10, 'infrequent': 20, 'rare': 5}
 
 NUDGE_MESSAGES = {
     'common': [
@@ -287,9 +288,7 @@ def build_idle_activity():
         k=1
     )[0]
     global pondering_line
-    choices = IDLE_ACTIVITIES[category]
-    weights = [PONDERING_WEIGHT if kind == 'pondering' else 1 for kind, _ in choices]
-    kind, name = random.choices(choices, weights=weights)[0]
+    kind, name = random.choice(IDLE_ACTIVITIES[category])
     pondering_line = None
     if kind == 'pondering':
         name = pick_zoog(recent_idle_zoogs) or 'the Unicyclist Zoogliography'
