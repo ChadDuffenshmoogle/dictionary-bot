@@ -24,6 +24,8 @@ if TYPE_CHECKING:
 
 from .config import logger, EXTRA_ADMIN_IDS, NUDGE_CHANNEL_ID
 
+ROULETTE_REPEAT_HOURS = 3   # how long before !roulette can pick the same command without options again
+
 def is_bot_admin(ctx: commands.Context) -> bool:
     """True for anyone with Manage Server, plus the people listed in config.py."""
     return ctx.permissions.manage_guild or ctx.author.id in EXTRA_ADMIN_IDS
@@ -40,6 +42,7 @@ class DictionaryCommands(commands.Cog):
     def __init__(self, bot: commands.Bot, dict_manager: "DictionaryManager"):
         self.bot = bot
         self.dict_manager = dict_manager
+        self.roulette_last_used = {}   # when !roulette last picked each command without options (forgotten on restart)
         logger.info("DictionaryCommands cog initialized.")
 
     def _read_saved_json(self, path: str) -> dict:
@@ -694,7 +697,15 @@ Join related zoogs with ` / `. `dezoog:` removes one piece, or the whole line if
             chances["autozoog"] = 2
             if in_dictionary_channel:   # these read whichever channel they're used in, so only the right one counts
                 chances.update({"scanhistory": 0.25, "findmissing": 0.25, "findlinks": 0.25})
+        # The ones without options give the same answer again, so each can only come up once every few hours
+        no_options = {"getversion", "stats", "streak", "alphabarchart", "help", "scanhistory", "findmissing", "findlinks"}
+        now = datetime.now(timezone.utc)
+        for used, when in self.roulette_last_used.items():
+            if (now - when).total_seconds() < ROULETTE_REPEAT_HOURS * 3600:
+                chances.pop(used, None)
         name = random.choices(list(chances), weights=list(chances.values()))[0]
+        if name in no_options:
+            self.roulette_last_used[name] = now
         if name == "random":
             return random.choice(["!random", "!random zoog"])
         if name == "letterheatmap":
