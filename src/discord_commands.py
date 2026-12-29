@@ -22,7 +22,7 @@ from io import BytesIO
 if TYPE_CHECKING:
     from .dictionary_manager import DictionaryManager
 
-from .config import logger, EXTRA_ADMIN_IDS
+from .config import logger, EXTRA_ADMIN_IDS, NUDGE_CHANNEL_ID
 
 def is_bot_admin(ctx: commands.Context) -> bool:
     """True for anyone with Manage Server, plus the people listed in config.py."""
@@ -42,6 +42,18 @@ class DictionaryCommands(commands.Cog):
         self.dict_manager = dict_manager
         logger.info("DictionaryCommands cog initialized.")
 
+    def _read_saved_json(self, path: str) -> dict:
+        """Reads a saved file that is about to be added to. Stops the command if it can't be read, because
+        saving after a failed read would replace everything already in it."""
+        import json
+        github = self.dict_manager.github
+        content = github.get_file_content(path)
+        if content is None:
+            if github.last_status == 404:   # the file doesn't exist yet
+                return {}
+            raise RuntimeError(f"couldn't read {path}, so nothing was saved. {github.last_error}")
+        return json.loads(content)
+
     @commands.command(name='scanhistory')
     @admin_only()
     async def scan_history(self, ctx: commands.Context):
@@ -52,7 +64,8 @@ class DictionaryCommands(commands.Cog):
             with the exact date and time and the message id. The stats and Wrapped use these.
           - Word_Dates_Review.json: words with no entry message, with the first few messages that mention
             them (date, link, and a short snippet) so a person can pick the right date by hand.
-        Message authors are not saved. Running it again rebuilds both files from scratch."""
+        Message authors are not saved. Running it again only adds dates for words that have none yet: the dates
+        already in Word_Dates.json are never changed. The review file is rebuilt."""
         import json
         content = self.dict_manager.get_dictionary_content(self.dict_manager.find_latest_version())
         if not content:
@@ -96,11 +109,8 @@ class DictionaryCommands(commands.Cog):
                     mentions[term].append({"timestamp": when, "message_id": str(msg.id),
                                            "snippet": msg.content[start:m.end() + 60].replace("\n", " ")})
 
-        # Dates picked by hand from the review file are kept, so re-running the scan never loses them.
-        old = self.dict_manager.github.get_json_file("Word_Dates.json", {}) or {}
-        for term, info in (old.get("words") or {}).items():
-            if info.get("source") == "review" and term not in exact and term in set(spelling_to_term.values()):
-                exact[term] = info
+        # Every date already saved (found or picked by hand) wins over this scan, so re-running it never loses any.
+        exact.update(self._read_saved_json("Word_Dates.json").get("words") or {})
         all_terms = sorted(set(spelling_to_term.values()), key=str.lower)
         review = {t: mentions[t] for t in all_terms if t not in exact and t in mentions}
         missing = [t for t in all_terms if t not in exact and t not in mentions]
@@ -118,7 +128,7 @@ class DictionaryCommands(commands.Cog):
             f"Scan channel history: {len(review)} words to review [skip ci]")
         await status.edit(content=(
             f"{'✅' if ok1 and ok2 else '⚠️'} Scanned {count:,} messages.\n"
-            f"• Exact dates found: **{len(exact)}** of {len(all_terms)} words\n"
+            f"• Exact dates saved: **{sum(t in exact for t in all_terms)}** of {len(all_terms)} words\n"
             f"• Only mentioned (saved for review): **{len(review)}**\n"
             f"• Never found: **{len(missing)}**"
             + ("" if ok1 and ok2 else "\nSaving to GitHub failed for at least one file, check the bot log.")))
@@ -219,7 +229,6 @@ class DictionaryCommands(commands.Cog):
         fixes made since then can't be undone by accident. The earliest matching message wins.
         Running it again keeps the links it already found and looks for the rest."""
         import json
-        from .config import NUDGE_CHANNEL_ID
         if ctx.channel.id != NUDGE_CHANNEL_ID:
             await ctx.send("Run `!findlinks` in the dictionary channel, because that's the channel it reads.")
             return
@@ -258,10 +267,10 @@ class DictionaryCommands(commands.Cog):
             close = plain_to_terms.get(plain(name), set())
             return next(iter(close)) if len(close) == 1 else None
 
-        old_dates = (github.get_json_file("Word_Dates.json", {}) or {}).get("words") or {}
+        old_dates = self._read_saved_json("Word_Dates.json").get("words") or {}
         linked = {t.lower() for t, info in old_dates.items() if info.get("message_id")}
-        linked |= {t.lower() for t in (github.get_json_file("Entry_Messages.json", {}) or {}).values()}
-        links = dict((github.get_json_file("Message_Links.json", {}) or {}).get("words") or {})
+        linked |= {t.lower() for t in self._read_saved_json("Entry_Messages.json").values()}
+        links = dict(self._read_saved_json("Message_Links.json").get("words") or {})
         linked |= {t.lower() for t in links}
         before = len(links)
 
@@ -675,14 +684,16 @@ Join related zoogs with ` / `. `dezoog:` removes one piece, or the whole line if
         else:
             await ctx.send(f"📚 **{word}**\n{chain}\n⚠️ It wasn't added to the Zoogliography: {self.dict_manager.zoog_error}")
 
-    def _random_command(self, is_admin: bool) -> str:
-        """Picks a public command and gives it random options. !autozoog can come up too, but only when an
-        admin is asking. !nudge and the other admin/debug commands are left out on purpose."""
+    def _random_command(self, is_admin: bool, in_dictionary_channel: bool) -> str:
+        """Picks a public command and gives it random options. Admin commands can come up too, but only when an
+        admin is asking. !nudge and the debug commands are left out on purpose."""
         # Bigger number = picked more often. The ones without options are rarer, since they always look the same.
         chances = {"random": 4, "search": 4, "wordcloud": 4, "letterheatmap": 4,
                    "getversion": 1, "stats": 1, "streak": 1, "alphabarchart": 1, "help": 1}
         if is_admin:
-            chances["autozoog"] = 2
+            chances.update({"autozoog": 2, "testmilestone": 1})
+            if in_dictionary_channel:   # these read whichever channel they're used in, so only the right one counts
+                chances.update({"scanhistory": 0.25, "findmissing": 0.25, "findlinks": 0.25})
         name = random.choices(list(chances), weights=list(chances.values()))[0]
         if name == "random":
             return random.choice(["!random", "!random zoog"])
@@ -732,7 +743,8 @@ Join related zoogs with ` / `. `dezoog:` removes one piece, or the whole line if
     @commands.max_concurrency(1, wait=True)   # one at a time, since the charts are heavy
     async def roulette(self, ctx: commands.Context):
         """The bot types a random command with random options, then answers it itself. Not listed in !help."""
-        typed = await ctx.send(self._random_command(is_admin=is_bot_admin(ctx)))
+        typed = await ctx.send(self._random_command(is_admin=is_bot_admin(ctx),
+                                                    in_dictionary_channel=ctx.channel.id == NUDGE_CHANNEL_ID))
         # Run it as the person who asked, so the admin check looks at them and not at the bot
         typed.author = ctx.author
         # The bot normally ignores its own messages, so hand this one to the command system directly
