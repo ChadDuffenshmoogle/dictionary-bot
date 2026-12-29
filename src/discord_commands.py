@@ -364,7 +364,7 @@ class DictionaryCommands(commands.Cog):
         else:
             await ctx.send("Could not get the dictionary file.")
 
-    @commands.command(name='getzoogs')
+    @commands.command(name='getzoogs', aliases=['zoogliography'])
     async def get_zoog_file(self, ctx: commands.Context):
         """Sends the current Zoogliography file (zoogs, autozoogs, metazoogs and rejected ones) to the channel."""
         content = self.dict_manager.github.get_file_content("Zoogliography.txt")
@@ -606,7 +606,7 @@ class DictionaryCommands(commands.Cog):
 Statistics and data viz: https://cyclexicon.is-cool.dev/
 
 `!getversion` - Download the current dictionary file
-`!getzoogs` - Download the current Zoogliography file
+`!getzoogs` or `!zoogliography` - Download the current Zoogliography file
 `!stats` - Show dictionary statistics
 `!random` - Show a random dictionary entry
 `!random zoog` - Show a random zoog
