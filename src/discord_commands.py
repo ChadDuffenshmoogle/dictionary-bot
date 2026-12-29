@@ -10,7 +10,7 @@ import pytz
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 from discord.ext import commands
-from .autozoog import KIND_MEMORY, make_autozoog, autozoog_chain, dictionary_text, show
+from .autozoog import KINDS, MEMORY, make_autozoog, autozoog_chain, dictionary_text, show
 from .dictionary_parser import count_dictionary_entries, parse_dictionary_entries, parse_message_as_entry
 from wordcloud import WordCloud
 import matplotlib
@@ -645,27 +645,27 @@ Join related zoogs with ` / `. `dezoog:` removes one piece, or the whole line if
     @commands.max_concurrency(1, wait=True)   # one at a time, so two people can't save over each other
     async def new_autozoog(self, ctx: commands.Context, *args):
         """Admins only. Makes a new autozoog, adds it to the Zoogliography, and sends it. Not listed in !help.
-        The three kinds have the same names as on the website:
-        !autozoog normal - learns its spelling from the dictionary (plain !autozoog does the same)
-        !autozoog nonsense - also from the dictionary, but looks only 2 letters back
-        !autozoog english - learns it from real English words instead
+        There are two kinds, named by where the spelling comes from:
+        !autozoog unicyclist - learns it from the dictionary (plain !autozoog does the same)
+        !autozoog english - learns it from real English words
+        Each kind has a list in the Zoogliography, plus a custom list for words made with custom letters or overlap.
         !autozoog wheel - the word has to include those letters, anywhere in it
         !autozoog 9 - the word has to be exactly 9 letters long
         !autozoog -2 - looks 2 letters back instead of 4 (0 to 6; lower is stranger, higher is closer to real words)
-        !autozoog wheel 9 -2 - all of them, in any order (with any of the three kinds)"""
-        kinds = [a.lower() for a in args if a.lower() in KIND_MEMORY]
-        args = [a for a in args if a.lower() not in KIND_MEMORY]
+        !autozoog wheel 9 -2 - all of them, in any order (with either kind)"""
+        kinds = [a.lower() for a in args if a.lower() in KINDS]
+        args = [a for a in args if a.lower() not in KINDS]
         numbers = [a for a in args if re.fullmatch(r"[0-9]+", a)]
         overlaps = [a for a in args if re.fullmatch(r"-[0-6]", a)]
         others = [a.lower() for a in args if a not in numbers and a not in overlaps]
         if len(kinds) > 1 or len(numbers) > 1 or len(overlaps) > 1 or len(others) > 1 or (others and not re.fullmatch(r"[a-z]{1,15}", others[0])):
-            await ctx.send("❌ Use `!autozoog [normal, nonsense or english] [letters] [length] [-overlap]`, like `!autozoog english wheel 9 -3`. All are optional. "
-                           "The letters can only be A to Z, with no spaces, up to 15 of them. The overlap can be -0 to -6 (normally -4, or -2 for nonsense).")
+            await ctx.send("❌ Use `!autozoog [unicyclist or english] [letters] [length] [-overlap]`, like `!autozoog english wheel 9 -3`. All are optional. "
+                           "The letters can only be A to Z, with no spaces, up to 15 of them. The overlap can be -0 to -6 (normally -4).")
             return
         letters = others[0] if others else ""
         length = int(numbers[0]) if numbers else None
-        kind = kinds[0] if kinds else "normal"
-        memory = int(overlaps[0][1:]) if overlaps else KIND_MEMORY[kind]
+        kind = kinds[0] if kinds else "unicyclist"
+        memory = int(overlaps[0][1:]) if overlaps else MEMORY
         shortest = max(4, len(letters) + 1)
         if length is not None and not shortest <= length <= 23:
             await ctx.send(f"❌ The length has to be from {shortest} to 23" + (f" with '{letters}' in the word." if letters else "."))
@@ -684,7 +684,7 @@ Join related zoogs with ` / `. `dezoog:` removes one piece, or the whole line if
                                + (", or change the options." if args else "."))
                 return
             chain = await asyncio.to_thread(autozoog_chain, word, letters, memory, entries_text)   # which words its letters came from
-            custom = bool(letters) or memory != KIND_MEMORY[kind]   # a different length alone still counts as a normal one
+            custom = bool(letters) or memory != MEMORY   # a different length alone does not count as custom
             for wait in (2, 4, None):
                 saved = self.dict_manager.save_autozoog(word, kind, custom)
                 # 409/422 = the file changed at the same moment, so read it again and retry
@@ -736,7 +736,7 @@ Join related zoogs with ` / `. `dezoog:` removes one piece, or the whole line if
         piece = fragment(entry.term if entry else "")
 
         if name == "autozoog":
-            parts = ["!autozoog", random.choice(["normal", "nonsense", "english"])]
+            parts = ["!autozoog", random.choice(["unicyclist", "english"])]
             if random.random() < 0.5:
                 parts.append(piece)
             if random.random() < 0.3:
