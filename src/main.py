@@ -137,7 +137,7 @@ IDLE_ACTIVITIES = {
 HOLIDAY_STATUSES = {
     (1, 18): 'Happy National Thesaurus Day!',
     (3, 15): 'Happy National Word Day!',
-    (4, 14): 'Happy National Forbonk Day!',
+    (4, 17): 'Happy National Forbonk Day!',
     (4, 21): 'Happy Big Word Day!',
     (9, 6): 'Happy National Read a Book Day!',
     (10, 16): 'Happy National Dictionary Day!',
