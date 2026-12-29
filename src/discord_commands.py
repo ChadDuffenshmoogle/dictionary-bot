@@ -686,12 +686,12 @@ Join related zoogs with ` / `. `dezoog:` removes one piece, or the whole line if
 
     def _random_command(self, is_admin: bool, in_dictionary_channel: bool) -> str:
         """Picks a public command and gives it random options. Admin commands can come up too, but only when an
-        admin is asking. !nudge and the debug commands are left out on purpose."""
+        admin is asking. !nudge, !testmilestone and the debug commands are left out on purpose."""
         # Bigger number = picked more often. The ones without options are rarer, since they always look the same.
         chances = {"random": 4, "search": 4, "wordcloud": 4, "letterheatmap": 4,
                    "getversion": 1, "stats": 1, "streak": 1, "alphabarchart": 1, "help": 1}
         if is_admin:
-            chances.update({"autozoog": 2, "testmilestone": 1})
+            chances["autozoog"] = 2
             if in_dictionary_channel:   # these read whichever channel they're used in, so only the right one counts
                 chances.update({"scanhistory": 0.25, "findmissing": 0.25, "findlinks": 0.25})
         name = random.choices(list(chances), weights=list(chances.values()))[0]
