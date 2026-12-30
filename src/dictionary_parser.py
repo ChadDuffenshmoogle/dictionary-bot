@@ -572,6 +572,79 @@ def parse_additions(content: str) -> Optional[List[Dict]]:
     return out or None
 
 
+# ---------------------------------------------------------------------------
+# Editing or deleting a reply that added to a word. The bot remembers what each reply added as a list of items,
+# {"kind", "text", and maybe "number" or "pos"}. "skipped" marks a line that was already in the entry, so it isn't
+# the reply's to change or take out.
+# ---------------------------------------------------------------------------
+def addition_items(additions: List[Dict]) -> List[Dict]:
+    """The additions of a reply as items: one per line, and one per word for Synonyms, Antonyms and so on."""
+    items = []
+    for a in additions:
+        texts = a["text"].split(',') if a["kind"] in RELATED_NAMES else [a["text"]]
+        items += [{**{k: v for k, v in a.items() if v is not None}, "text": _one_line(t)} for t in texts if _one_line(t)]
+    return items
+
+
+def compare_additions(old: List[Dict], new: List[Dict]):
+    """What changed between two versions of a reply: (unchanged items, [(old, new)] rewordings, removed items, added items)."""
+    def key(a):
+        return a["kind"], a["text"], a.get("number"), a.get("pos")
+    old_keys, new_keys = [key(a) for a in old], [key(a) for a in new]
+    unchanged = [a for a in old if key(a) in new_keys]
+    removed = [a for a in old if key(a) not in new_keys and not a.get("skipped")]
+    added = [a for a in new if key(a) not in old_keys]
+    reworded = []
+    for a in list(removed):
+        b = next((b for b in added if (b["kind"], b.get("number"), b.get("pos")) == (a["kind"], a.get("number"), a.get("pos"))), None)
+        if b:
+            reworded.append((a, b))
+            removed.remove(a)
+            added.remove(b)
+    return unchanged, reworded, removed, added
+
+
+def change_addition(entry: Dict, old: Dict, new: Optional[Dict] = None) -> bool:
+    """Rewords one item in an entry (see parse_stored_entry), or takes it out if there is no new version.
+    False if it isn't there anymore, or if taking it out would also take out something else."""
+    kind, text = old["kind"], old["text"]
+    replacement = [new["text"]] if new else []
+    if kind in ("Etymology", "Pronunciation"):
+        if not _same(entry[kind.lower()], text):
+            return False
+        entry[kind.lower()] = "".join(replacement)
+        return True
+    if kind in RELATED_NAMES:
+        words = [w.strip() for w in (entry["related"].get(kind) or "").split(",") if w.strip()]
+        i = next((i for i, w in enumerate(words) if _same(w, text)), None)
+        if i is None:
+            return False
+        words[i:i + 1] = replacement
+        entry["related"][kind] = ", ".join(words)
+        return True
+    sections = entry["sections"]
+    for s in reversed(range(len(sections))):
+        defs = sections[s]["defs"]
+        for d in reversed(range(len(defs))):
+            sense = defs[d]
+            if kind == "example":
+                i = next((i for i, x in enumerate(sense["examples"]) if _same(x, text)), None)
+                if i is not None:
+                    sense["examples"][i:i + 1] = replacement
+                    return True
+            elif _same(sense["text"], text):
+                if new:
+                    sense["text"] = new["text"]
+                    return True
+                if sense["examples"] or (len(sections) == 1 and len(defs) == 1):
+                    return False   # someone else's example is under this meaning, or it's the only meaning left
+                del defs[d]
+                if not defs:
+                    del sections[s]
+                return True
+    return False
+
+
 # Keep the old function names for compatibility
 def parse_dictionary_entries(content: str) -> List[DictionaryEntry]:
     return parse_dictionary_entries_conservative(content)
