@@ -264,7 +264,7 @@ def count_dictionary_entries(content: str) -> int:
 #   word (n.) - first meaning                <- first line
 #   + another meaning of the same part of speech      (or "2. another meaning")
 #   Ex: an example sentence for the meaning just above it (use several Ex: lines for several examples)
-#   "A quoted sentence" on its own line also counts as an example
+#   "A quoted sentence" or *an italic sentence* on its own line also counts as an example
 #   (v.) - a meaning as a different part of speech    (starts a new section)
 #   Etymology: where the word came from (Etymol:, Etym:, Ety: work too)
 #   Pron: /ipa/   (the ONLY way to give a pronunciation)
@@ -272,8 +272,28 @@ def count_dictionary_entries(content: str) -> int:
 #
 # Plain "word (pos) - definition" still works exactly as before.
 # ---------------------------------------------------------------------------
+# A whole line in *italics* or _italics_ (not **bold**, and not just one italic word inside a line)
+ITALIC_LINE = r'^([*_])(?![*_\s])((?:(?!\1).)*[^\s*_])\1$'
+
+
+def _join_italics(lines: List[str]) -> List[str]:
+    """Italics can run over several lines (like a dialogue). This puts those lines together as one line."""
+    out: List[str] = []
+    i = 0
+    while i < len(lines):
+        end = i
+        if i > 0 and re.match(r'^(?:-\s*)?[*_](?![*_\s])', lines[i]):   # the first line is the word itself
+            for j in range(i, len(lines)):
+                if re.match(ITALIC_LINE, re.sub(r'^-\s*', '', " ".join(lines[i:j + 1]))):
+                    end = j
+                    break
+        out.append(" ".join(lines[i:end + 1]))
+        i = end + 1
+    return out
+
+
 def parse_message_as_entry(content: str) -> Optional[DictionaryEntry]:
-    lines = [l.strip() for l in content.replace('\r', '').split('\n') if l.strip()]
+    lines = _join_italics([l.strip() for l in content.replace('\r', '').split('\n') if l.strip()])
     term = None
     pronunciation = None
     etymology: List[str] = []
@@ -332,11 +352,15 @@ def parse_message_as_entry(content: str) -> Optional[DictionaryEntry]:
             cur["defs"].append(sense); last = 'def'
             continue
 
-        # A quoted sentence with no "Ex:" label is an example too, if the meaning above it has no example yet
+        # A quoted or italic sentence with no "Ex:" label is an example too, if the meaning above it has no example yet
         # (or if the line starts with "- "). It gets saved as "- Example: ..." like all the others.
         quoted = re.sub(r'^-\s*', '', line)
+        italic = re.match(ITALIC_LINE, quoted)
+        if italic and last in ('def', 'ex'):   # the * or _ around it isn't saved
+            quoted = italic.group(2)
+            line = "- " + quoted if line.startswith('-') else quoted
         if (sense is not None and last in ('def', 'ex')
-                and re.match(r'^(?:["\u201c].|[\'\u2018].*[\'\u2019][.!?]?$)', quoted)
+                and (italic or re.match(r'^(?:["\u201c].|[\'\u2018].*[\'\u2019][.!?]?$)', quoted))
                 and (not sense["examples"] or line.startswith('-'))):
             sense["examples"].append(quoted)
             last = 'ex'
