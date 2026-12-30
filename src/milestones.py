@@ -5,16 +5,17 @@
 # - Every 500th word (2,000, 2,500, ...): the reply is a shiny gold celebration IMAGE instead (no text):
 #   the word, "is the", a huge "2000th", "Unicyclist Dictionary entry!", and the same stats, with a
 #   little confetti. Font: Playfair Display (src/fonts, OFL license).
+# - Every 25th day in a row with a new word: the bot replies to that day's first word with the streak's stats.
 #
 # "How long since the last milestone" comes from the website's stats.json (cumulative_series: the
 # dictionary's size on each day), so it's counted in whole days, Central time.
 #
 # FILE DEPENDENCIES:
-# - src/main.py: calls milestone_message() after a new word is added.
-# - src/discord_commands.py: !testmilestone uses the same function to preview both kinds.
+# - src/main.py: calls milestone_message() and streak_message() after a new word is added.
+# - src/discord_commands.py: !testmilestone uses the same functions to preview all three.
 
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 from io import BytesIO
 from typing import Optional, Tuple
 
@@ -233,3 +234,45 @@ def milestone_message(total: int, term: str, pace_from: Optional[int] = None) ->
     text = f"## 🎉 *{term}* is the {ordinal(total)} Unicyclist Dictionary entry!\n" + \
            (" · ".join(parts) + " · " if parts else "") + next_stop
     return text, None
+
+
+STREAK_STEP = 25   # days
+
+
+def _longest_streak(dates) -> int:
+    """The most days in a row among dates like "2026-12-29"."""
+    best = run = 0
+    previous = None
+    for day in sorted(datetime.strptime(d, "%Y-%m-%d").date() for d in dates):
+        run = run + 1 if previous and day - previous == timedelta(days=1) else 1
+        best, previous = max(best, run), day
+    return best
+
+
+def streak_message(term: str, word_counts: dict, last_day, preview: bool = False) -> Optional[str]:
+    """What to reply with when `term` brings the word streak to 25, 50, 75... days, or None on any other day.
+    word_counts = how many words were added each day, like {"2026-12-29": 9}; last_day = the day `term` was added.
+    preview: write it for a streak of any length (for !testmilestone)."""
+    days, day = [], last_day   # the days of this streak, newest first
+    while word_counts.get(str(day)):
+        days.append(day)
+        day -= timedelta(days=1)
+    length = len(days)
+    if not length or (length % STREAK_STEP and not preview):
+        return None
+
+    def date(d):
+        return f"{d:%B} {d.day}" + (f", {d.year}" if length > 365 else "")
+
+    words = sum(word_counts[str(d)] for d in days)
+    busiest = max(days, key=lambda d: word_counts[str(d)])
+    most = word_counts[str(busiest)]
+    record = _longest_streak(d for d in word_counts if d < str(days[-1]))   # the longest one before this streak
+    parts = [
+        f"{words:,} words since {date(days[-1])}",
+        f"about {words / length:.1f} words a day",
+        f"busiest day: {date(busiest)} ({most} word{'s' if most != 1 else ''})",
+        "longest streak ever" if length > record else f"record: {record:,} days",
+        f"next stop: {(length // STREAK_STEP + 1) * STREAK_STEP:,} days",
+    ]
+    return f"## 🔥 *{term}* brings the word streak to {length:,} days!\n" + " · ".join(parts)
