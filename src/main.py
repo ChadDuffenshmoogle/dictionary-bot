@@ -1,5 +1,5 @@
 # src/main.py
-# Bot entry point: Discord client setup, on_message entry/zoog parsing, editing an entry by editing its message, auto de-zooging coined words (with a 4-second random message, plus a separate, lasting "🎉 'word' is the Nth former zoog!" message at every 50th former zoog; 50% of the time a "thank you for using my suggestion" line if it was today's nudge's suggested zoog, or always "I was just thinking of that one" if the Pondering status shows it), status rotation, the daily streak-nudge task (random minute 7:00–7:59 PM CT; each nudge ends with "How about <random zoog>?", no repeats within 10, one spelling of "a / b" lines), the 11:30 PM CT emergency reminder (🚨, suggests 3 zoogs) if there is still no word, a "💭 Pondering <zoog>" idle status, the dictionary birthday, announcing each new mini crossword (ending with "Do you think <random crossword-eligible word> will be in it?"), and DMing the owner before a GitHub token expires.
+# Bot entry point: Discord client setup, on_message entry/zoog parsing, editing an entry by editing its message, auto de-zooging coined words (with a 4-second random message, plus a separate, lasting "🎉 'word' is the Nth former zoog!" message at every 50th former zoog; 50% of the time a "thank you for using my suggestion" line if it was today's nudge's suggested zoog, or always "I was just thinking of that one" if the Pondering status shows it), status rotation, a celebration reply every 25 days of the word streak, the daily streak-nudge task (random minute 7:00–7:59 PM CT; each nudge ends with "How about <random zoog>?", no repeats within 10, one spelling of "a / b" lines), the 11:30 PM CT emergency reminder (🚨, suggests 3 zoogs) if there is still no word, a "💭 Pondering <zoog>" idle status, the dictionary birthday, announcing each new mini crossword (ending with "Do you think <random crossword-eligible word> will be in it?"), and DMing the owner before a GitHub token expires.
 # Related files (what this file needs for certain things):
 # - src/config.py: tokens, channel IDs, nudge settings, logger.
 # - src/github_api.py: reading/writing files and commits on GitHub (streak, nudge state).
@@ -22,7 +22,7 @@ from pathlib import Path
 from discord.ext import tasks
 
 # Import modules from our new modular structure
-from .milestones import milestone_message
+from .milestones import milestone_message, streak_message
 from .config import DISCORD_TOKEN, logger, NUDGE_CHANNEL_ID, NUDGE_STATE_FILE, GITHUB_OWNER, GITHUB_REPO
 from .github_api import GitHubAPI
 from .dictionary_manager import DictionaryManager
@@ -373,13 +373,18 @@ def to_central_date(iso_timestamp):
     dt = datetime.fromisoformat(iso_timestamp.replace("Z", "+00:00"))
     return dt.astimezone(CENTRAL).strftime("%Y-%m-%d")
 
-def get_word_days():
-    """Returns the set of Central dates (YYYY-MM-DD) that had a word added."""
-    days = set()
+def get_word_counts():
+    """Returns how many words were added on each Central date, like {"2026-12-29": 9}."""
+    counts = {}
     for c in github_api.list_commits():
         if ADD_TERM_RE.search(c["commit"]["message"]):
-            days.add(to_central_date(c["commit"]["author"]["date"]))
-    return days
+            day = to_central_date(c["commit"]["author"]["date"])
+            counts[day] = counts.get(day, 0) + 1
+    return counts
+
+def get_word_days():
+    """Returns the set of Central dates (YYYY-MM-DD) that had a word added."""
+    return set(get_word_counts())
 
 def compute_active_streak(word_days):
     """Counts consecutive days ending yesterday (Central) with a word added."""
@@ -446,6 +451,32 @@ def save_nudge_state(state):
         json.dumps(state, indent=2),
         "Update nudge state"
     )
+
+streak_checked_day = None   # the last day the streak was checked (only the first word of a day makes it longer)
+
+async def celebrate_streak(message, term, day):
+    """Replies to the word that brings the streak to 25, 50, 75... days, with a few stats (see src/milestones.py)."""
+    global streak_checked_day
+    if streak_checked_day == day:
+        return
+    streak_checked_day = day
+    try:
+        counts = await asyncio.to_thread(get_word_counts)   # in the background, because this takes a while
+        if not counts:
+            streak_checked_day = None   # GitHub didn't answer, so the next word tries again
+            return
+        counts.setdefault(str(day), 1)   # GitHub can take a few seconds to list the newest word
+        text = streak_message(term, counts, day)
+        if not text:
+            return
+        state = load_nudge_state()
+        if state.get("last_streak_celebration") == str(day):
+            return   # already celebrated before a restart
+        state["last_streak_celebration"] = str(day)   # saved first, so a restart can't send it twice
+        save_nudge_state(state)
+        await message.reply(text, mention_author=False)
+    except Exception as e:
+        logger.error(f"Couldn't celebrate the streak: {e}")
 
 # The nudge goes out at a random minute between 7:00 and 7:59 PM CT. The chosen minute is saved in
 # nudge state ("nudge_plan") so a restart keeps the same time instead of picking a new one.
@@ -914,6 +945,7 @@ async def handle_entry_message(message, edited=False, previous_text=None):
             dict_manager.save_entry_message(message.id, parsed_entry.term)
 
             last_word_time = datetime.now(timezone.utc)
+            word_day = last_word_time.astimezone(CENTRAL).date()
             idle_active = False
 
             truncated_term = parsed_entry.term if len(parsed_entry.term) <= 50 else parsed_entry.term[:47] + '...'
@@ -940,6 +972,7 @@ async def handle_entry_message(message, edited=False, previous_text=None):
             # Remove the reaction after 4 seconds
             await asyncio.sleep(4)
             await message.remove_reaction('✅', bot.user)
+            await celebrate_streak(message, parsed_entry.term, word_day)
         else:
             await message.add_reaction('❌')
             if old_term:
