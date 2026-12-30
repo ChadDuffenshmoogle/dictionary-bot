@@ -318,10 +318,11 @@ class DictionaryCommands(commands.Cog):
     @commands.command(name='testmilestone')
     @admin_only()
     async def test_milestone(self, ctx: commands.Context):
-        """Admins only. Previews both milestone celebrations with a random word: the text reply for
-        every 100th word, and the gold image for every 500th. Nothing is saved."""
+        """Admins only. Previews the celebrations with a random word: the text reply for every 100th word,
+        the gold image for every 500th, and the streak reply for every 25th day in a row. Nothing is saved."""
         import random
-        from .milestones import milestone_message, BIG_MILESTONE_STEP, MILESTONE_STEP
+        from .milestones import milestone_message, streak_message, BIG_MILESTONE_STEP, MILESTONE_STEP
+        from .main import get_word_counts
         entries = self.dict_manager.get_all_entries(self.dict_manager.find_latest_version())
         if not entries:
             await ctx.send("❌ Couldn't read the dictionary.")
@@ -334,11 +335,14 @@ class DictionaryCommands(commands.Cog):
         big = (total // BIG_MILESTONE_STEP + 1) * BIG_MILESTONE_STEP
         last_real = total // MILESTONE_STEP * MILESTONE_STEP   # pretend milestones use the pace of the last real one
         text, _ = milestone_message(normal, sample.term, pace_from=last_real)
-        await ctx.reply(f"**Test previews** (as if '{sample.term}' were word {normal:,}, then word {big:,}; "
-                        f"the stats are from the real {last_real:,} milestone):", mention_author=False)
+        await ctx.reply(f"**Test previews** (as if '{sample.term}' were word {normal:,}, then word {big:,}, then the newest word of the streak; "
+                        f"the first two use the stats of the real {last_real:,} milestone):", mention_author=False)
         await ctx.send(text)
         _, image = milestone_message(big, sample.term, pace_from=last_real)
         await ctx.send(file=image)
+        counts = await asyncio.to_thread(get_word_counts)   # takes a while, so the bot keeps answering meanwhile
+        last_day = datetime.strptime(max(counts), "%Y-%m-%d").date()
+        await ctx.send(streak_message(sample.term, counts, last_day, preview=True))
 
     @test_milestone.error
     async def test_milestone_error(self, ctx: commands.Context, error):
