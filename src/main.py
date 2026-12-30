@@ -991,7 +991,13 @@ async def handle_reply_addition(message):
             await message.add_reaction('❌')
             await message.reply(f"❌ Could not add to '{terms[0]}'. {problem}", mention_author=False)
         else:
-            await message.add_reaction('✅')   # stays, so everyone can see that this reply changed the entry
+            await message.add_reaction('✅')
+            # Remove the reaction after 4 seconds
+            await asyncio.sleep(4)
+            try:
+                await message.remove_reaction('✅', bot.user)
+            except discord.HTTPException as e:   # e.g. the reply was deleted; the word was still saved
+                logger.warning(f"Couldn't remove the ✅ from a reply: {e}")
     except Exception as e:
         logger.error(f"Error adding to a word from a reply: {e}")
         await message.add_reaction('❌')
