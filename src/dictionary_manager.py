@@ -14,11 +14,15 @@ import pytz
 from datetime import datetime
 from typing import Dict, Optional, List, Tuple
 from .github_api import GitHubAPI
-from .dictionary_parser import DictionaryEntry, parse_dictionary_entries, sort_key_ignore_punct, format_entry, _clean_term, RELATED_NAMES, parse_stored_entry, merge_edit
+from .dictionary_parser import DictionaryEntry, parse_dictionary_entries, sort_key_ignore_punct, format_entry, _clean_term, RELATED_NAMES, parse_stored_entry, merge_edit, change_addition
 from .config import BASE_VERSION, FILE_PREFIX, FILE_EXTENSION, logger, ENTRY_PATTERN
 
 # Remembers which Discord message added which word (message id -> word), so editing the message can update the word.
 ENTRY_MESSAGES_FILE = "Entry_Messages.json"
+
+# Remembers what each reply added to a word, so editing or deleting the reply can change or undo it.
+# {"since": when the bot started keeping track, "replies": {reply id: {"term", "chosen", "items"}}}
+REPLY_ADDITIONS_FILE = "Reply_Additions.json"
 
 class DictionaryManager:
     """Manages dictionary operations with GitHub integration."""
@@ -26,6 +30,7 @@ class DictionaryManager:
     def __init__(self, github_api: GitHubAPI):
         self.github = github_api
         self._cache = {}  # Cache file contents to avoid repeated API calls
+        self._replies = None  # Reply_Additions.json, read once and then kept in memory
         self.zoog_error = ""  # Plain-English reason the last zoog:/dezoog: failed, shown in Discord
 
     def find_latest_version(self) -> str:
@@ -486,6 +491,10 @@ class DictionaryManager:
         names += [w for w, saved in links.items() if str(saved).split("/")[-1] == mid]
         dates = (self.github.get_json_file("Word_Dates.json", {}) or {}).get("words") or {}
         names += [w for w, info in dates.items() if str(info.get("message_id", "")).split("/")[-1] == mid]
+        return self.current_names(names)
+
+    def current_names(self, names: List[str]) -> List[str]:
+        """What these words are called in the dictionary now (words that are gone are left out)."""
         if not names:
             return []
 
@@ -506,9 +515,43 @@ class DictionaryManager:
                 found.append(current[key])
         return found
 
-    def add_to_entry(self, term: str, additions: List[dict]) -> str:
-        """Adds lines to an existing entry (from a reply, see parse_additions). It only ever adds: nothing already
-        in the entry is replaced or removed. Returns "" if it was saved, or the reason why not."""
+    def reply_additions(self) -> dict:
+        """What every reply added to a word (see REPLY_ADDITIONS_FILE). Raises an error if it can't be read, so a
+        failed read never looks like an empty list."""
+        if self._replies is None:
+            content = self.github.get_file_content(REPLY_ADDITIONS_FILE)
+            if content is not None:
+                self._replies = json.loads(content)
+            elif self.github.last_status == 404:   # nothing saved yet: start keeping track now
+                self._replies = {"since": datetime.now(pytz.utc).isoformat(), "replies": {}}
+            else:
+                raise RuntimeError(self.github.last_error or f"{REPLY_ADDITIONS_FILE} couldn't be read.")
+        return self._replies
+
+    def save_reply_additions(self, message_id, record: Optional[dict]) -> bool:
+        """Remembers what a reply added (record = None forgets the reply)."""
+        saved = self.reply_additions()
+        if record:
+            saved["replies"][str(message_id)] = record
+        else:
+            saved["replies"].pop(str(message_id), None)
+        success = self.github.create_or_update_file(
+            REPLY_ADDITIONS_FILE,
+            json.dumps(saved, indent=2, ensure_ascii=False),
+            f"Update what reply {message_id} added [skip ci]"
+        )
+        if not success:
+            logger.warning(f"Could not save what reply {message_id} added")
+        return success
+
+    def add_to_entry(self, term: str, additions: List[dict], reworded=(), removed=()) -> str:
+        """Adds lines to an existing entry (from a reply, see addition_items). Adding never replaces or removes anything.
+        reworded = [(old item, new item)] and removed = [item] are for a reply that was edited or deleted; they only touch
+        what that reply added. Returns "" if it was saved, or the reason why not.
+        Marks added lines that were already there as "skipped", and removed ones that had to stay as "left"."""
+        for a in list(additions) + list(removed):
+            a.pop("skipped", None)
+            a.pop("left", None)
         latest_content = self.get_dictionary_content(self.find_latest_version())
         if not latest_content or "-----DICTIONARY PROPER-----" not in latest_content:
             return self.github.last_error or "The dictionary couldn't be read."
@@ -519,6 +562,19 @@ class DictionaryManager:
             return f"'{term}' isn't in the dictionary."
         start, end = unit[1], unit[2]
         inner = [l.strip() for l in lines[start:end + 1] if l.strip() and not re.match(r'^-{20,}$', l.strip())]
+        original = inner
+        if reworded or removed:
+            entry = parse_stored_entry(inner)
+            if not entry:
+                return "This entry has an unusual layout, so it has to be edited on the wiki."
+            for old, new in reworded:
+                if not change_addition(entry, old, new):
+                    return f"\"{old['text'][:80]}\" was changed or removed since, so it has to be edited on the wiki."
+            for a in sorted(removed, key=lambda a: a["kind"] != "example"):   # examples first, then the meanings above them
+                if not change_addition(entry, a):
+                    a["left"] = True
+            text = format_entry(entry["term"], entry["sections"], entry["etymology"], entry["pronunciation"], entry["related"], entry["other"])
+            inner = [l for l in text.split('\n') if not re.match(r'^-{20,}$', l)]
 
         # Split the entry into its meanings (with their examples) and the labeled lines after them.
         label_re = re.compile(r'^(?:-\s*)?(etymology|pronunciation|synonyms?|antonyms?|derived terms?|see also|notes)\s*:\s*(.*)$', re.IGNORECASE)
@@ -564,6 +620,8 @@ class DictionaryManager:
                 stop = starts[n] if n < len(starts) else len(meanings)
                 if f"- Example: {text}" not in meanings:
                     meanings.insert(stop, f"- Example: {text}")
+                else:
+                    a["skipped"] = True
             elif kind == "meaning":
                 add_meaning(sections[-1], text)
             elif kind == "pos":
@@ -583,13 +641,15 @@ class DictionaryManager:
                 known = {w.strip().lower() for w in have.split(',')}
                 new = [w.strip() for w in text.split(',') if w.strip() and w.strip().lower() not in known]
                 labeled[kind] = ", ".join(x for x in [have] + new if x)
+                if not new:
+                    a["skipped"] = True
 
         result = list(meanings)
         result += [f"{k}: {labeled[k]}" for k in ("Etymology", "Pronunciation") if labeled.get(k)]
         result += other
         result += [f"{k}: {labeled[k]}" for k in RELATED_NAMES if labeled.get(k)]
-        if result == inner:
-            return "That is already in the entry."
+        if result == original:
+            return "" if reworded or removed else "That is already in the entry."
         if len(result) > 1:
             result = ["-" * 45] + result + ["-" * 45]
         lines[start:end + 1] = result
