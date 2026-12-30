@@ -637,6 +637,7 @@ Each extra goes on its own line, and full names like `Etymology:` work too. `Ex:
 • `Ex:` goes under the last meaning, or use `Ex 2:` for meaning 2.
 • `Etym:` and `Pron:` only work if the word has none yet.
 • ✅ means it was added. Nothing already there is changed or deleted.
+• Edit your reply to change what it added, or delete it to undo it.
 
 💭 **Words without a definition yet:** `zoog: word` saves one, and `dezoog: word` removes it.
 Join related zoogs with ` / `. `dezoog:` removes one piece, or the whole line if all are given."""
