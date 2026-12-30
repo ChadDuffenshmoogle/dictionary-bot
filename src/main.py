@@ -3,7 +3,7 @@
 # Related files (what this file needs for certain things):
 # - src/config.py: tokens, channel IDs, nudge settings, logger.
 # - src/github_api.py: reading/writing files and commits on GitHub (streak, nudge state).
-# - src/dictionary_manager.py: add_entry, replace_entry (edited messages), get/save_entry_message, add_to_zoogliography, remove_from_zoogliography (the zoog: / dezoog: commands), dezoog_coined_word (auto de-zoog after a word is coined or renamed).
+# - src/dictionary_manager.py: add_entry, replace_entry (edited messages), get/save_entry_message, add_to_entry and reply_additions (replies that add to a word, and editing or deleting them), add_to_zoogliography, remove_from_zoogliography (the zoog: / dezoog: commands), dezoog_coined_word (auto de-zoog after a word is coined or renamed).
 # - src/dictionary_parser.py: parse_message_as_entry (turns a message into a dictionary entry).
 # - src/discord_commands.py: the ! commands (!stats, !random, !streak, !help), which also import helpers from this file.
 # - scripts/update_note.py: writes src/update_note.txt during each deploy (what the update was), shown as the status after a restart.
@@ -958,50 +958,132 @@ async def handle_entry_message(message, edited=False, previous_text=None):
 
     return True
 
+# Replies are handled one at a time, so a quick edit or delete waits until the reply itself is saved
+reply_lock = asyncio.Lock()
+
+def read_reply(content):
+    """What a reply adds, and the word on its first line if it names one. (None, None) if it isn't an addition."""
+    from .dictionary_parser import parse_additions, addition_items
+    additions, chosen = parse_additions(content), None
+    if additions is None and "\n" in content.strip():
+        # If one message coined several words, the first line of the reply can say which one is meant
+        first, rest = content.strip().split("\n", 1)
+        additions, chosen = parse_additions(rest), first.strip().rstrip(":").strip().lower()
+    return (addition_items(additions), chosen) if additions else (None, None)
+
+async def change_entry(term, additions, reworded=(), removed=()):
+    """Saves a reply's changes to a word. Returns "" or the reason it failed."""
+    for attempt in range(4):   # GitHub can refuse a save made right after another one, so try again
+        dict_manager.github.last_status = None
+        problem = dict_manager.add_to_entry(term, additions, reworded, removed)
+        if not problem or dict_manager.github.last_status not in (409, 422) or attempt == 3:
+            return problem
+        await asyncio.sleep(2 * (attempt + 1))
+
+async def remember_reply(message_id, record):
+    """Saves what a reply added, so it can be edited or undone later (record = None forgets it)."""
+    for attempt in range(4):
+        if dict_manager.save_reply_additions(message_id, record):
+            return
+        await asyncio.sleep(2 * (attempt + 1))
+
+async def show_check(message):
+    """Shows ✅ on a message for 4 seconds."""
+    try:
+        await message.add_reaction('✅')
+        await asyncio.sleep(4)
+        await message.remove_reaction('✅', bot.user)
+    except discord.HTTPException as e:   # e.g. the reply was deleted; the word was still saved
+        logger.warning(f"Couldn't show or remove the ✅ on a reply: {e}")
+
 async def handle_reply_addition(message):
     """A reply to the message that coined a word can add to that word ("Ex: ...", "+ another meaning", "Syn: ...").
     Returns True if the reply was an addition. Any other reply is left alone."""
-    from .dictionary_parser import parse_additions
     if not message.reference or not message.reference.message_id:
         return False
-    additions, chosen = parse_additions(message.content), None
-    if additions is None and "\n" in message.content.strip():
-        # If one message coined several words, the first line of the reply can say which one is meant
-        first, rest = message.content.strip().split("\n", 1)
-        additions, chosen = parse_additions(rest), first.strip().rstrip(":").strip().lower()
+    additions, chosen = read_reply(message.content)
     if not additions:
         return False
+    saved = False
     try:
-        terms = dict_manager.terms_for_message(message.reference.message_id)
-        if chosen is not None:
-            terms = [t for t in terms if chosen in [t.lower()] + [p.strip().lower() for p in re.split(r"\s+/\s+", t)]]
-        if not terms:
-            return False
-        if len(terms) > 1:
-            await message.reply(f"📝 That message coined {len(terms)} words: {', '.join(terms)}. "
-                                "Reply again with the word you mean on the first line.", mention_author=False)
-            return True
-        for attempt in range(4):   # GitHub can refuse a save made right after another one, so try again
-            dict_manager.github.last_status = None
-            problem = dict_manager.add_to_entry(terms[0], additions)
-            if not problem or dict_manager.github.last_status not in (409, 422) or attempt == 3:
-                break
-            await asyncio.sleep(2 * (attempt + 1))
-        if problem:
-            await message.add_reaction('❌')
-            await message.reply(f"❌ Could not add to '{terms[0]}'. {problem}", mention_author=False)
-        else:
-            await message.add_reaction('✅')
-            # Remove the reaction after 4 seconds
-            await asyncio.sleep(4)
-            try:
-                await message.remove_reaction('✅', bot.user)
-            except discord.HTTPException as e:   # e.g. the reply was deleted; the word was still saved
-                logger.warning(f"Couldn't remove the ✅ from a reply: {e}")
+        async with reply_lock:
+            terms = dict_manager.terms_for_message(message.reference.message_id)
+            if chosen is not None:
+                terms = [t for t in terms if chosen in [t.lower()] + [p.strip().lower() for p in re.split(r"\s+/\s+", t)]]
+            if not terms:
+                return False
+            if len(terms) > 1:
+                await message.reply(f"📝 That message coined {len(terms)} words: {', '.join(terms)}. "
+                                    "Reply again with the word you mean on the first line.", mention_author=False)
+                return True
+            dict_manager.reply_additions()   # stops here if the bot can't keep track of replies right now
+            problem = await change_entry(terms[0], additions)
+            if problem:
+                await message.add_reaction('❌')
+                await message.reply(f"❌ Could not add to '{terms[0]}'. {problem}", mention_author=False)
+            else:
+                saved = True
+                await remember_reply(message.id, {"term": terms[0], "chosen": chosen, "items": additions})
     except Exception as e:
         logger.error(f"Error adding to a word from a reply: {e}")
         await message.add_reaction('❌')
         await message.reply(f"❌ An error occurred while adding to the word: {e}", mention_author=False)
+    if saved:
+        await show_check(message)
+    return True
+
+async def handle_reply_edit(message):
+    """Someone edited a reply. If it added to a word, the word is changed to match; only that reply's own lines are touched.
+    Returns True if there is nothing else to do with the message."""
+    from .dictionary_parser import compare_additions
+    additions, chosen = read_reply(message.content)
+    saved = False
+    try:
+        async with reply_lock:
+            tracked = dict_manager.reply_additions()
+            record = tracked["replies"].get(str(message.id))
+            if record:
+                await clear_entry_errors(message)
+                term = next(iter(dict_manager.current_names([record["term"]])), None)
+                reworded = removed = added = []
+                if not term:
+                    problem = f"'{record['term']}' isn't in the dictionary anymore."
+                elif not additions:
+                    problem = "The reply doesn't look like an addition anymore, so nothing was changed. Delete the reply to undo it."
+                elif chosen != record.get("chosen"):
+                    problem = "The word on the first line changed. Delete this reply and post a new one instead."
+                else:
+                    unchanged, reworded, removed, added = compare_additions(record["items"], additions)
+                    if not (reworded or removed or added):
+                        return True
+                    problem = await change_entry(term, added, reworded, removed)
+                if problem:
+                    await message.add_reaction('❌')
+                    await message.reply(f"❌ Could not update '{term or record['term']}'. {problem}", mention_author=False)
+                else:
+                    saved = True
+                    items = unchanged + [new for _, new in reworded] + added
+                    await remember_reply(message.id, {"term": term, "chosen": chosen, "items": items})
+                    if any(a.get("left") for a in removed):
+                        await message.reply(f"⚠️ Some of what you took out of this reply was changed or built on since, so it stayed in '{term}'. Use the wiki to remove it.", mention_author=False)
+    except Exception as e:
+        logger.error(f"Error updating a word from an edited reply: {e}")
+        if not additions:
+            return False   # most likely an ordinary reply, so no error is shown on it
+        await message.add_reaction('❌')
+        await message.reply(f"❌ An error occurred while updating the word: {e}", mention_author=False)
+        return True
+    if saved:
+        await show_check(message)
+    if record:
+        return True
+    if not additions:
+        return False
+    # Nothing was saved from this reply before, so a fixed-up one counts as new. Replies from before the bot
+    # kept track are left alone, because their lines may already be in the entry.
+    if message.created_at >= datetime.fromisoformat(tracked["since"]):
+        await clear_entry_errors(message)
+        await handle_reply_addition(message)
     return True
 
 # Updated @bot.event on_message function for src/main.py
@@ -1077,8 +1159,8 @@ async def on_raw_message_edit(payload):
     """Runs when any message is edited, even an old one. Only edits that look like a dictionary entry do anything."""
     data = payload.data
     content = (data.get('content') or '').strip()
-    # Skip updates that aren't real text edits (like a link preview appearing) and anything that isn't entry-shaped
-    if not content or not data.get('edited_timestamp') or not looks_like_entry(content):
+    # Skip updates that aren't real text edits (like a link preview appearing) and anything that isn't a reply or entry-shaped
+    if not content or not data.get('edited_timestamp') or not (data.get('message_reference') or looks_like_entry(content)):
         return
 
     channel = bot.get_channel(payload.channel_id)
@@ -1091,14 +1173,36 @@ async def on_raw_message_edit(payload):
     if message.author == bot.user:
         return
 
-    # Editing a reply that added to a word doesn't change the word again
-    from .dictionary_parser import parse_additions
-    if message.reference and parse_additions(content):
+    # Editing a reply that added to a word changes what it added
+    if message.reference and await handle_reply_edit(message):
         return
 
     logger.info(f'Edited message from {message.author}')
     previous = payload.cached_message   # the message before this edit (only if it was posted since the bot last restarted)
     await handle_entry_message(message, edited=True, previous_text=previous.content if previous else None)
+
+@bot.event
+async def on_raw_message_delete(payload):
+    """Deleting a reply that added to a word takes out what it added. Any other deleted message does nothing."""
+    try:
+        async with reply_lock:
+            record = dict_manager.reply_additions()["replies"].get(str(payload.message_id))
+            if not record:
+                return
+            term = next(iter(dict_manager.current_names([record["term"]])), None)
+            items = [a for a in record["items"] if not a.get("skipped")]
+            problem = await change_entry(term, [], removed=items) if term else f"'{record['term']}' isn't in the dictionary anymore."
+            if not problem:
+                await remember_reply(payload.message_id, None)
+        channel = bot.get_channel(payload.channel_id) or await bot.fetch_channel(payload.channel_id)
+        if problem:
+            await channel.send(f"⚠️ Couldn't undo a deleted reply's addition to '{term or record['term']}'. {problem}")
+        elif any(a.get("left") for a in items):
+            await channel.send(f"⚠️ Some of what the deleted reply added to '{term}' was changed or built on since, so it stayed. Use the wiki to remove it.")
+        else:
+            await channel.send(f"🗑️ Removed what the deleted reply added to '{term}'.", delete_after=4)
+    except Exception as e:
+        logger.error(f"Error undoing a deleted reply: {e}")
 
 @bot.event
 async def on_command_error(ctx, error):
