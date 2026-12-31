@@ -31,10 +31,6 @@ ENTRY_PATTERN = r'^(.+?) \((.+?)\) - (.+)$'
 # This only counts for this bot's commands. It gives them no powers in the server itself.
 EXTRA_ADMIN_IDS = {
     391344405484929024,  # Jerry
-}
-
-# People who can use !autozoog but no other admin command (Discord user ids).
-AUTOZOOG_IDS = {
     549349655104847914,  # Cristian
 }
 
