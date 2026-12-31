@@ -33,6 +33,11 @@ EXTRA_ADMIN_IDS = {
     391344405484929024,  # Jerry
 }
 
+# People who can use !autozoog but no other admin command (Discord user ids).
+AUTOZOOG_IDS = {
+    549349655104847914,  # Cristian
+}
+
 # Streak Nudge Configuration
 NUDGE_CHANNEL_ID = 1230001194785701939 #Unicyclist dictionary channel id
 NUDGE_STATE_FILE = "nudge_state.json"  # saved in the GitHub repo so it survives restarts
