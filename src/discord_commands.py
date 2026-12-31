@@ -22,7 +22,7 @@ from io import BytesIO
 if TYPE_CHECKING:
     from .dictionary_manager import DictionaryManager
 
-from .config import logger, EXTRA_ADMIN_IDS, NUDGE_CHANNEL_ID
+from .config import logger, AUTOZOOG_IDS, EXTRA_ADMIN_IDS, NUDGE_CHANNEL_ID
 
 ROULETTE_REPEAT_HOURS = 3   # how long before !roulette can pick a command that mostly repeats itself again
 
@@ -30,10 +30,10 @@ def is_bot_admin(ctx: commands.Context) -> bool:
     """True for anyone with Manage Server, plus the people listed in config.py."""
     return ctx.permissions.manage_guild or ctx.author.id in EXTRA_ADMIN_IDS
 
-def admin_only():
-    """Put above a command so only bot admins can use it. Everyone else gets the usual missing-permission error."""
+def admin_only(also=()):
+    """Put above a command so only bot admins can use it, plus any user ids in `also`. Everyone else gets the usual missing-permission error."""
     async def check(ctx: commands.Context) -> bool:
-        if not is_bot_admin(ctx):
+        if not is_bot_admin(ctx) and ctx.author.id not in also:
             raise commands.MissingPermissions(["manage_guild"])
         return True
     return commands.check(check)
@@ -657,10 +657,10 @@ Join related zoogs with ` / `. `dezoog:` removes one piece, or the whole line if
         await ctx.send(f"🔔 Streak nudges are now {'ON' if state['enabled'] else 'OFF'}.")
 
     @commands.command(name='autozoog', hidden=True)
-    @admin_only()
+    @admin_only(also=AUTOZOOG_IDS)
     @commands.max_concurrency(1, wait=True)   # one at a time, so two people can't save over each other
     async def new_autozoog(self, ctx: commands.Context, *args):
-        """Admins only. Makes a new autozoog, adds it to the Zoogliography, and sends it. Not listed in !help.
+        """Admins and the people in AUTOZOOG_IDS (config.py) only. Makes a new autozoog, adds it to the Zoogliography, and sends it. Not listed in !help.
         There are three kinds, named by where the spelling comes from:
         !autozoog unicyclist - learns it from the dictionary (plain !autozoog does the same)
         !autozoog english - learns it from real English words
