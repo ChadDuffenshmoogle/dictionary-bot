@@ -82,7 +82,7 @@ IDLE_ACTIVITIES = {
         ('text', 'Mending typos'),
     ],
     'zoog': [
-        ('pondering', '{zoog}'),  # a random zoog, filled in by build_idle_activity
+        ('pondering', '{zoog}'),  # one of ZOOG_STATUSES with a random zoog, filled in by build_idle_activity
     ],
     'infrequent': [
         ('text', 'Studying ancient Gilbertian dialects'),
@@ -144,6 +144,16 @@ HOLIDAY_STATUSES = {
     (4, 21): 'Happy Big Word Day!',
     (9, 6): 'Happy National Read a Book Day!',
     (10, 16): 'Happy National Dictionary Day!',
+}
+# The wordings of the 'zoog' status and their odds within that group (40% for the first, 10% for each of the others).
+ZOOG_STATUSES = {
+    '💭 Pondering zoog: "{zoog}"': 40,
+    '💭 Wondering what "{zoog}" means': 10,
+    '💭 Can anyone define "{zoog}"?': 10,
+    '🙏 "{zoog}" needs a definition': 10,
+    '📖 Seeking a meaning for "{zoog}"': 10,
+    '✍️ Define "{zoog}" before I do': 10,
+    '🕯️ Waiting for someone to define "{zoog}"': 10,
 }
 CATEGORY_WEIGHTS = {'common': 65, 'zoog': 10, 'infrequent': 20, 'rare': 5}
 
@@ -297,8 +307,13 @@ def build_idle_activity():
     last_idle_choice = (kind, name)
     pondering_line = None
     if kind == 'pondering':
-        name = pick_zoog(recent_idle_zoogs) or 'the Unicyclist Zoogliography'
-        pondering_line = recent_idle_zoogs[-1] if name != 'the Unicyclist Zoogliography' else None
+        zoog = pick_zoog(recent_idle_zoogs)
+        if zoog:
+            pondering_line = recent_idle_zoogs[-1]
+            wording = random.choices(list(ZOOG_STATUSES), weights=list(ZOOG_STATUSES.values()), k=1)[0]
+            kind, name = 'text', wording.format(zoog=zoog)
+        else:
+            name = 'the Unicyclist Zoogliography'   # the zoog list couldn't be read
     label = name if kind == 'text' else f"{IDLE_LABELS[kind]} {name}"
     label = label[:128]  # Discord's status length limit
 
