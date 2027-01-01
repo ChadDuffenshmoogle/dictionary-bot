@@ -7,6 +7,7 @@
 #
 # How the text is picked:
 # 1. A "Status: ..." line in a commit's description wins. Write it so it gives nothing away.
+#    "Status: zoog" makes the bot show a zoog status instead of an update note.
 # 2. If any message list changed, it only says which kind ("Added status messages"), never the wording.
 # 3. Otherwise it uses the newest commit's title, unless the title could give something away.
 
