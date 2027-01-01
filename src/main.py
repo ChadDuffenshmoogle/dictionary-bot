@@ -145,15 +145,15 @@ HOLIDAY_STATUSES = {
     (9, 6): 'Happy National Read a Book Day!',
     (10, 16): 'Happy National Dictionary Day!',
 }
-# The wordings of the 'zoog' status and their odds within that group (40% for the first, 10% for each of the others).
+# The wordings of the 'zoog' status and their odds within that group (70% for the first, 5% for each of the others).
 ZOOG_STATUSES = {
-    '💭 Pondering zoog: "{zoog}"': 40,
-    '💭 Wondering what "{zoog}" means': 10,
-    '💭 Can anyone define "{zoog}"?': 10,
-    '🙏 "{zoog}" needs a definition': 10,
-    '📖 Seeking a meaning for "{zoog}"': 10,
-    '✍️ Define "{zoog}" before I do': 10,
-    '🕯️ Waiting for someone to define "{zoog}"': 10,
+    '💭 Pondering zoog: "{zoog}"': 70,
+    '💭 Wondering what "{zoog}" means': 5,
+    '💭 Can anyone define "{zoog}"?': 5,
+    '🙏 "{zoog}" needs a definition': 5,
+    '📖 Seeking a meaning for "{zoog}"': 5,
+    '✍️ Define "{zoog}" before I do': 5,
+    '🕯️ Waiting for someone to define "{zoog}"': 5,
 }
 CATEGORY_WEIGHTS = {'common': 65, 'zoog': 10, 'infrequent': 20, 'rare': 5}
 
