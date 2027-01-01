@@ -293,10 +293,11 @@ IDLE_LABELS = {
 
 last_idle_choice = None   # so the next idle status is never the same one again
 
-def build_idle_activity():
+def build_idle_activity(only=None):
+    """A random idle status. `only` = pick from just that group, like 'zoog'."""
     global pondering_line, last_idle_choice
     while True:
-        category = random.choices(
+        category = only or random.choices(
             list(CATEGORY_WEIGHTS.keys()),
             weights=list(CATEGORY_WEIGHTS.values()),
             k=1
@@ -342,8 +343,10 @@ def load_update_note() -> str:
 
 update_note = load_update_note()   # cleared once a word is added, since that takes over the status
 
-def normal_status(latest_version) -> discord.CustomActivity:
+def normal_status(latest_version) -> discord.BaseActivity:
     """The status after a restart: what the update was, or else the dictionary's version."""
+    if update_note.lower() == "zoog":   # "Status: zoog" in the commit asks for a zoog status instead of a note
+        return build_idle_activity(only='zoog')
     return discord.CustomActivity(name=f"🆕 {update_note}" if update_note else f"📖 Dictionary {latest_version}")
 
 # Tracks when a word was last successfully added, to know when to switch
