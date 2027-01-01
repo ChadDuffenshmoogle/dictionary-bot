@@ -314,11 +314,13 @@ def build_idle_activity():
     }
     return discord.Activity(type=types[kind], name=label)
 
+IDLE_HOURS = 4   # an idle status appears after this many hours without a new word, and changes this often after that
+
 def load_update_note() -> str:
-    """What the newest update was, or "" if it went live over 12 hours ago (so a later restart doesn't show old news)."""
+    """What the newest update was, or "" if it went live over IDLE_HOURS ago (so a later restart doesn't show old news)."""
     try:
         deployed, note = (Path(__file__).parent / "update_note.txt").read_text(encoding="utf-8").split("\n")[:2]
-        fresh = datetime.now(timezone.utc).timestamp() - int(deployed) < 12 * 3600
+        fresh = datetime.now(timezone.utc).timestamp() - int(deployed) < IDLE_HOURS * 3600
         return note.strip() if fresh else ""
     except (OSError, ValueError):
         return ""
@@ -334,7 +336,6 @@ def normal_status(latest_version) -> discord.CustomActivity:
 last_word_time = datetime.now(timezone.utc)
 idle_active = False
 idle_changed_at = last_word_time   # when the current idle status was put up
-IDLE_ROTATE_HOURS = 6   # how long an idle status stays before a new one replaces it
 holiday_active = False   # whether a HOLIDAY_STATUSES line has been put up
 
 @tasks.loop(minutes=30)
@@ -353,12 +354,12 @@ async def idle_status_checker():
         return
     if holiday_active:   # the day is over, so go back to the usual statuses
         holiday_active = idle_active = False
-        if quiet_time < timedelta(hours=12):
+        if quiet_time < timedelta(hours=IDLE_HOURS):
             await bot.change_presence(activity=normal_status(dict_manager.find_latest_version()))
     # The spare minute keeps a check that runs a moment early from waiting for the next one, 30 minutes later
-    if idle_active and now - idle_changed_at < timedelta(hours=IDLE_ROTATE_HOURS, minutes=-1):
+    if idle_active and now - idle_changed_at < timedelta(hours=IDLE_HOURS, minutes=-1):
         return
-    if quiet_time >= timedelta(hours=12):
+    if quiet_time >= timedelta(hours=IDLE_HOURS):
         await bot.change_presence(activity=build_idle_activity())
         idle_active = True
         idle_changed_at = now
