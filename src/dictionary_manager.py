@@ -292,7 +292,7 @@ class DictionaryManager:
         """Adds a just-de-zooged word to the "Former Zoogs" category on the website (site/categories.json).
         A failure here is only logged: the word is already coined and de-zooged either way.
         Sets self.former_zoog_count to the category's new size when the word was newly added (else None),
-        so main.py can celebrate every 50th former zoog."""
+        so main.py can celebrate every 25th former zoog."""
         self.former_zoog_count = None
         cats = self.github.get_json_file("site/categories.json", {}) or {}
         cat_list = cats.get("categories")
